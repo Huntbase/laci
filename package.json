@@ -1,0 +1,1 @@
+{"name":"laci","private":true,"type":"module","scripts":{"test":"node --experimental-websocket --test"}}
