@@ -86,9 +86,17 @@ main > * { max-width: 760px; margin-inline: auto; }
 #view header[data-type=task]::after { background-image: url(rubah-tugas.svg); }
 #view header[data-type=note]::after { background-image: url(rubah-catatan.svg); }
 #view header[data-type=comic]::after { background-image: url(rubah-komik.svg); }
+#view header[data-type=password]::after { background-image: url(rubah-password.svg); }
 #view header:has(+ .week) { min-height: 156px; padding-right: 168px; margin-bottom: -20px; border-radius: 14px 14px 0 0; }
 #view header:has(+ .week)::after { width: 138px; height: 160px; }
-@media (prefers-reduced-motion: no-preference) { :root:not([data-still]) #view header:has(+ .week)::after { background-image: url(rubah-gerak.svg); } }
+/* #gerak menyalakan animasi di dalam gambarnya. Tanpa itu gambarnya diam. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-still]) #view header::after { background-image: url(rubah-gerak.svg); }
+  :root:not([data-still]) #view header[data-type=task]::after { background-image: url(rubah-tugas.svg#gerak); }
+  :root:not([data-still]) #view header[data-type=note]::after { background-image: url(rubah-catatan.svg#gerak); }
+  :root:not([data-still]) #view header[data-type=comic]::after { background-image: url(rubah-komik.svg#gerak); }
+  :root:not([data-still]) #view header[data-type=password]::after { background-image: url(rubah-password.svg#gerak); }
+}
 /* Rubah melompat saat semua tugas hari ini selesai atau komik tamat. */
 #view header.cheer::after { animation: jump .45s cubic-bezier(.3, .7, .4, 1) 2; }
 @keyframes jump { 40% { transform: translateY(-14px) rotate(-5deg); } 75% { transform: scaleY(.95); } }

@@ -469,7 +469,7 @@ const tint = label => label ? data.labels.indexOf(label) % 8 : 'none';
 const list = (type, items) => h('ul', { className: type === 'note' ? 'notes' : 'list' }, items.map(rows[type]));
 const group = (title, type, items) => items.length ? h('section', null, h('h2', null, title), list(type, items)) : null;
 const empty = text => h('p', { className: 'empty' }, text);
-const head = (title, type) => h('header', { 'data-type': type ?? '' }, sky(), h('h1', null, title), type && h('button', { type: 'button', className: 'main add', 'data-k': 'add', onclick: () => edit(type) }, icon('plus'), h('span', null, `Tambah ${FORMS[type].name}`)));
+const head = (title, type, pose = type) => h('header', { 'data-type': pose ?? '' }, sky(), h('h1', null, title), type && h('button', { type: 'button', className: 'main add', 'data-k': 'add', onclick: () => edit(type) }, icon('plus'), h('span', null, `Tambah ${FORMS[type].name}`)));
 const chips = (type, names) => slide(h('div', { className: 'chips slide', role: 'group', 'aria-label': 'Saring', 'data-type': type }, ['', ...names].map(n =>
   btn(n || 'Semua', () => { filter[type] = n; part = 0; render(); }, { 'aria-pressed': String(filter[type] === n), 'data-k': `f${n}`, 'data-tint': type === 'note' && n ? tint(n) : null }))));
 // Jari sudah bisa menggeser sendiri, mouse belum.
@@ -627,7 +627,7 @@ const pages = {
   } },
   password: { name: 'Password', icon: 'password', draw() {
     const all = of('password').sort(byName);
-    if (!lock) return [head('Password'), gateForm ??= gate(localStorage.getItem(STORE) ? 'unlock' : 'create')];
+    if (!lock) return [head('Password', null, 'password'), gateForm ??= gate(localStorage.getItem(STORE) ? 'unlock' : 'create')];
     return [head('Password', 'password'), all.length ? list('password', all) : empty('Tambahkan akun pertama. Password acak bisa dibuat langsung di formulirnya.')];
   } },
   note: { name: 'Catatan', icon: 'note', draw() {
@@ -651,7 +651,7 @@ const pages = {
       h('p', null, 'Warna terang atau gelap mengikuti pengaturan perangkat.'),
       h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
         onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); } }), 'Rubah dan bintang bergerak'),
-      h('p', null, 'Di Hari ini rubah menunggang roket, lalu melompat saat semua tugas selesai.')),
+      h('p', null, 'Gerakan rubah berbeda di setiap bagian. Rubah melompat saat semua tugas hari ini selesai.')),
   ] },
 };
 let doneOpen = false;
@@ -806,5 +806,5 @@ if (location.hash.startsWith('#bagikan?')) {
   render();
   openShared(shared);
 } else render();
-for (const pose of ['tugas', 'catatan', 'komik']) new Image().src = `rubah-${pose}.svg`; // siap sebelum halamannya dibuka
+for (const pose of ['tugas', 'catatan', 'komik', 'password']) new Image().src = `rubah-${pose}.svg`; // siap sebelum halamannya dibuka
 navigator.serviceWorker?.register('sw.js').catch(console.error);

@@ -1,6 +1,6 @@
 // Jaringan dulu supaya pembaruan langsung terpakai, salinan lokal saat offline atau sinyal buruk.
 const CACHE = 'laci-1';
-const FILES = ['./', 'app.js', 'vault.js', 'style.css', 'manifest.webmanifest', 'rubah.svg', 'rubah-gerak.svg', 'rubah-tugas.svg', 'rubah-catatan.svg', 'rubah-komik.svg', 'langit.svg', 'icon-512.png', 'icon-180.png'];
+const FILES = ['./', 'app.js', 'vault.js', 'style.css', 'manifest.webmanifest', 'rubah.svg', 'rubah-gerak.svg', 'rubah-tugas.svg', 'rubah-catatan.svg', 'rubah-komik.svg', 'rubah-password.svg', 'langit.svg', 'icon-512.png', 'icon-180.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));

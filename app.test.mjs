@@ -982,22 +982,33 @@ e2e('catatan ditahan: sematkan, lepas, hapus, dan tidak terbuka saat digulir', a
   assert.deepEqual(tab.errors, []);
 });
 
-e2e('rubah di Hari ini bergerak, dan diam jika dimatikan atau animasi dikurangi', async t => {
+e2e('rubah bergerak di setiap bagian, dan diam jika dimatikan atau animasi dikurangi', async t => {
   const { tab, run } = await laci(t);
+  const { readFile } = await import('node:fs/promises');
   // Berkas yang dipakai diperiksa langsung: membandingkan gambar layar tertipu derau satu piksel dari Chrome.
-  const moves = async () => {
-    const url = await run(async () => { await T.click('Hari ini'); return getComputedStyle(document.querySelector('#view header'), '::after').backgroundImage.slice(5, -2); });
-    const { readFile } = await import('node:fs/promises');
-    return (await readFile(new URL(url.split('/').pop(), import.meta.url), 'utf8')).includes('@keyframes');
+  const poses = async () => {
+    const out = {};
+    for (const page of ['Hari ini', 'Tugas', 'Catatan', 'Komik', 'Password', 'Pengaturan']) {
+      const url = await run(async page => { await T.click(page); return getComputedStyle(document.querySelector('#view header'), '::after').backgroundImage.slice(5, -2); }, page);
+      const [file, hash] = url.split('/').pop().split('#'), svg = await readFile(new URL(file, import.meta.url), 'utf8');
+      // Gambar pose hanya bergerak lewat #gerak: setiap animasinya harus berada di bawah :target.
+      const always = svg.split('\n').some(l => /animation:/.test(l) && !/:target/.test(l)), onHash = /id="gerak"/.test(svg) && /:target [^{]+\{animation:/.test(svg);
+      out[page] = [file, always || (hash === 'gerak' && onHash)];
+    }
+    return out;
   };
-  assert.equal(await moves(), true);
+  const moving = await poses();
+  assert.ok(Object.values(moving).every(([, moves]) => moves), JSON.stringify(moving));
+  assert.equal(new Set(Object.values(moving).map(([file]) => file)).size, 5); // hanya Pengaturan yang meminjam roket
+  const still = async () => { const p = await poses(); assert.ok(Object.values(p).every(([, moves]) => !moves), JSON.stringify(p)); };
   await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-  assert.equal(await moves(), false);
+  await still();
   await tab.cdp('Emulation.setEmulatedMedia', { features: [] });
   await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=still]').click(); });
-  assert.equal(await moves(), false);
+  await still();
   await tab.open();
-  assert.equal(await moves(), false);
+  await still();
+  assert.deepEqual(tab.errors, []);
 });
 
 e2e('terang dan gelap: semua teks terbaca', async t => {
