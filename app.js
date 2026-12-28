@@ -352,9 +352,9 @@ function read(i) {
 
 const rows = {
   task: i => h('li', { className: i.done ? 'row done' : 'row' },
-    h('input', { type: 'checkbox', checked: !!i.done, 'aria-label': `Selesai: ${i.title}`, 'data-k': `c${i.id}`, onchange: e => finish(i, e.target.checked) }),
+    h('label', { className: 'tick' }, h('input', { type: 'checkbox', checked: !!i.done, 'aria-label': `Selesai: ${i.title}`, 'data-k': `c${i.id}`, onchange: e => finish(i, e.target.checked) })),
     opener('task', i, [i.repeat, i.note].filter(Boolean).join('. ')),
-    i.due && (search.value.trim() || i.due !== today(page === 'today' ? day : 0)) && h('span', { className: !i.done && i.due < today() ? 'when late' : 'when' }, i.due === today() ? 'Hari ini' : niceDate(i.due))),
+    i.due && (search.value.trim() || i.due !== today(page === 'today' ? day : 0)) && h('span', { className: !i.done && i.due < today() ? 'when late' : 'when' }, i.due === today() ? 'Hari ini' : page === 'today' && !i.done && i.due < today() ? `Terlambat ${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari` : niceDate(i.due))),
   comic: i => h('li', { className: 'row' },
     opener('comic', i, i.chapter ? [`${i.status}, chapter `, h('b', null, String(i.chapter)), i.total ? ` dari ${i.total}` : ''] : i.status),
     i.status !== 'Tamat' && btn('+1', () => read(i), { 'aria-label': `Tambah satu chapter ${i.title}`, 'data-k': `n${i.id}` }),
@@ -377,7 +377,7 @@ const tint = label => label ? data.labels.indexOf(label) % 8 : 'none';
 const list = (type, items) => h('ul', { className: type === 'note' ? 'notes' : 'list' }, items.map(rows[type]));
 const group = (title, type, items) => items.length ? h('section', null, h('h2', null, title), list(type, items)) : null;
 const empty = text => h('p', { className: 'empty' }, text);
-const head = (title, type) => h('header', null, h('h1', null, title), type && btn(`Tambah ${FORMS[type].name}`, () => edit(type), { className: 'main', 'data-k': 'add' }));
+const head = (title, type) => h('header', null, h('h1', null, title), type && h('button', { type: 'button', className: 'main add', 'data-k': 'add', onclick: () => edit(type) }, icon('plus'), h('span', null, `Tambah ${FORMS[type].name}`)));
 const chips = (type, names) => h('div', { className: 'chips', role: 'group', 'aria-label': 'Saring' }, ['', ...names].map(n =>
   btn(n || 'Semua', () => { filter[type] = n; render(); }, { 'aria-pressed': String(filter[type] === n), 'data-k': `f${n}`, 'data-tint': type === 'note' && n ? tint(n) : null })));
 

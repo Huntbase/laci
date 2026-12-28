@@ -567,6 +567,70 @@ e2e('HP: dipakai dengan sentuhan, tombol Kembali, dan huruf besar', async t => {
   assert.deepEqual(tab.errors, []);
 });
 
+e2e('HP: tombol + terjangkau jempol dan tidak menutupi baris terakhir atau pesan', async t => {
+  const { tab, run } = await laci(t);
+  await run(() => {
+    const items = Array.from({ length: 60 }, (_, n) => ({ id: 'i' + n, type: ['task', 'note', 'comic'][n % 3], title: 'Butir ' + n, due: '', status: 'Dibaca', chapter: 1, url: 'https://contoh.com/', updated: n + 1 }));
+    localStorage['laci-open'] = JSON.stringify({ items, deleted: {}, labels: [], lastBackup: Date.now() });
+  });
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 640, deviceScaleFactor: 1, mobile: true });
+  await tab.open();
+  await run(m => T.create(m), MASTER);
+  for (const [page, title] of [['Tugas', 'Tambah tugas'], ['Catatan', 'Tambah catatan'], ['Komik', 'Tambah komik'], ['Password', 'Tambah password']]) {
+    const r = await run(async (page, title) => {
+      await T.click(page);
+      const box = e => e.getBoundingClientRect(), hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const add = document.querySelector('[data-k=add]'), a = box(add), nav = box(document.querySelector('nav'));
+      const free = add.contains(document.elementFromPoint(a.x + a.width / 2, a.y + a.height / 2));
+      scrollTo(0, document.body.scrollHeight);
+      const last = [...document.querySelectorAll('#view li')].at(-1), covered = !!last && hits(box(add), box(last));
+      await T.click(title); const opened = document.querySelector('dialog h2').textContent; await T.click('Batal');
+      return { free, size: Math.min(a.width, a.height) >= 56, reach: a.top > innerHeight / 2 && a.right > innerWidth - 40 && a.bottom < nav.top, covered, opened };
+    }, page, title);
+    assert.deepEqual(r, { free: true, size: true, reach: true, covered: false, opened: title });
+  }
+  assert.equal(await run(async () => {
+    await T.click('Komik'); await T.click('Tambah satu chapter Butir 2'); await T.sees('Urungkan');
+    const [a, b] = ['#toast', '[data-k=add]'].map(s => document.querySelector(s).getBoundingClientRect());
+    return a.bottom <= b.top;
+  }), true, 'pesan menutupi tombol +');
+});
+
+e2e('HP: area sentuh cukup besar, huruf seragam, daftar rapat', async t => {
+  const { tab, run } = await laci(t);
+  await run(() => {
+    const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv'); };
+    const items = [-2, 0, 0, 0, 1, 3, 5, 9].map((n, i) => ({ id: 't' + i, type: 'task', title: 'Tugas ' + i, due: d(n), updated: i + 1 }));
+    items.push({ id: 'c', type: 'comic', title: 'Komik', status: 'Dibaca', chapter: 3, url: 'https://contoh.com/', updated: 1 }, ...['Ide', 'Resep', ''].map((label, i) => ({ id: 'n' + i, type: 'note', title: 'Catatan', label, body: 'Isi', updated: i + 1 })));
+    localStorage['laci-open'] = JSON.stringify({ items, deleted: {}, labels: ['Ide', 'Resep'], lastBackup: 0 });
+  });
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: true });
+  await tab.open();
+  await run(m => T.create(m), MASTER);
+  await run(() => T.add('Password', 'Tambah password', { title: 'Akun', user: 'budi', secret: 'x', url: 'contoh.com' }));
+  const { small, fonts } = await run(async () => {
+    const small = new Set(), fonts = new Set();
+    const look = () => { for (const e of document.querySelectorAll('body *')) {
+      const r = e.getBoundingClientRect();
+      if (!e.checkVisibility() || r.width < 2) continue;
+      if ([...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && !e.matches('.month button')) fonts.add(getComputedStyle(e).fontSize);
+      if (e.matches('button,a,input,select,textarea,summary') && !e.closest('.days')) { const hit = (e.type === 'checkbox' ? e.closest('label') : e).getBoundingClientRect(); if (Math.min(hit.width, hit.height) < 44) small.add(e.outerHTML.slice(0, 90)); }
+    } };
+    for (const p of ['Hari ini', 'Tugas', 'Catatan', 'Komik', 'Password', 'Pengaturan']) { await T.click(p); look(); }
+    for (const [p, b] of [['Tugas', 'Tambah tugas'], ['Catatan', 'Tambah catatan'], ['Password', 'Tambah password']]) { await T.click(p); await T.click(b); look(); await T.click('Batal'); }
+    return { small: [...small], fonts: [...fonts] };
+  });
+  assert.deepEqual(small, []);
+  assert.ok(fonts.length <= 5, `ukuran huruf: ${fonts}`);
+  const { tasks, late } = await run(async () => {
+    await T.click('Hari ini'); const late = document.querySelector('.late').textContent;
+    await T.click('Tugas'); scrollTo(0, 0); const end = document.querySelector('nav').getBoundingClientRect().top;
+    return { late, tasks: [...document.querySelectorAll('.row')].filter(r => r.getBoundingClientRect().bottom <= end).length };
+  });
+  assert.equal(late, 'Terlambat 2 hari');
+  assert.ok(tasks >= 6, `hanya ${tasks} tugas terlihat`);
+});
+
 e2e('dipasang di subfolder seperti /laci/: manifest dan salinan offline tetap jalan', async t => {
   const site = await serve(t); site.url += 'laci/';
   const tab = await (await device(t, site)).tab();

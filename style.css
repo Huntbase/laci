@@ -1,6 +1,6 @@
 :root {
   --cabinet: #d5e0e7; --sheet: #fff; --ink: #14242f; --muted: #52646f;
-  --line: #dde5ea; --berry: #a3195b; --late: #a63c06; --soft: #edf2f5;
+  --wash: #f6f9fa; --edge: #8797a2; --berry: #a3195b; --late: #a63c06; --soft: #edf2f5;
   color-scheme: light;
   scrollbar-gutter: stable; background: var(--sheet); /* isi tidak bergeser saat bilah gulir muncul, jalurnya sewarna lembar isi */
   font: 100%/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -11,20 +11,23 @@ body { background: var(--cabinet); color: var(--ink); min-height: 100dvh; }
 .sprite { position: absolute; width: 0; height: 0; }
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 h1 { font-size: 1.75rem; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; text-wrap: balance; }
-h2 { font-size: 1.0625rem; font-weight: 650; }
+h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.01em; }
 :focus-visible { outline: 2px solid var(--berry); outline-offset: 2px; }
 
 button, input, select, textarea { font: inherit; color: inherit; }
-button, .row a { min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--soft); cursor: pointer; white-space: nowrap; }
+button, .row a { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--soft); cursor: pointer; white-space: nowrap; }
+/* Tombol kedua perlu tepi: warna isinya saja hampir sama dengan latar putih. */
+.row > button:not(.open, .quiet), .row a, .join > button, .setting button:not(.main) { background: #e3ebf0; box-shadow: inset 0 0 0 1px var(--edge); }
 /* Hanya untuk mouse: di layar sentuh warna hover akan tertinggal setelah disentuh. */
 @media (hover: hover) {
-  button:hover, .row a:hover { background: #e0e8ed; }
+  button:hover, .row a:hover, .row > button:not(.open, .quiet):hover, .join > button:hover, .setting button:not(.main):hover { background: #d3dfe6; }
   button.main:hover { background: #861249; }
   button.quiet:hover { background: var(--soft); }
   nav button:hover { background: #c8d6df; }
   .tools button:hover { background: #c8d6df; }
   .week button:hover { background: #c8d6df; }
   .row .open:hover { background: none; }
+  .row:hover { background: var(--wash); box-shadow: -8px 0 var(--wash), 8px 0 var(--wash); }
   .row .open:hover .title { color: var(--berry); }
   [data-tint]:hover { background: var(--tint, var(--soft)); filter: brightness(.96); }
   .month button:hover { background: #c8d6df; }
@@ -57,32 +60,37 @@ main > * { max-width: 760px; margin-inline: auto; }
 #search { display: block; background: var(--soft); border-color: transparent; }
 #view { margin-block-start: 32px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 #view header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-#view section { display: grid; gap: 4px; margin-top: 12px; }
+#view section { display: grid; gap: 4px; margin-top: 4px; }
+.add { display: flex; align-items: center; gap: 8px; }
+.add svg { width: 20px; height: 20px; stroke-width: 2.2; }
 
 /* Tujuh laci hari: yang terpilih menyatu dengan daftar di bawahnya, sama seperti menu. */
-.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 8px 8px 0; border-radius: 14px 14px 0 0; background: var(--cabinet); }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 6px 4px 0; border-radius: 14px 14px 0 0; background: var(--cabinet); }
 .week button { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 10px 0; min-height: 92px; border-radius: 10px 10px 0 0; background: none; color: var(--muted); }
 .week button[aria-pressed=true] { background: var(--sheet); color: var(--berry); }
-.week span { font-size: min(.8125rem, 4vw); }
+.week span { font-size: min(.875rem, 4vw); }
 .week b { font-size: min(1.25rem, 6vw); line-height: 1.2; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
 .week .count { min-width: 22px; padding: 0 6px; border-radius: 11px; line-height: 22px; background: var(--berry); color: #fff; font-weight: 600; }
 
 ul { list-style: none; padding: 0; }
-.row { display: flex; align-items: center; gap: 8px; min-height: 60px; border-bottom: 1px solid var(--line); }
+.list { display: grid; }
+.row { display: flex; align-items: center; gap: 8px; min-height: 52px; }
 .row a { display: grid; place-items: center; color: inherit; text-decoration: none; }
 .open { flex: 1; min-width: 0; min-height: 48px; padding: 6px 4px; background: none; text-align: left; white-space: normal; display: grid; align-content: center; }
 .row .open:first-child { padding-left: 0; }
 .title { overflow-wrap: anywhere; }
 .sub { color: var(--muted); font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.when { color: var(--muted); font-size: .9375rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.when { color: var(--muted); font-size: .875rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sub b { color: var(--ink); font-size: 1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .late { color: var(--late); font-weight: 600; }
 .done .title { text-decoration: line-through; color: var(--muted); }
-[type=checkbox] { width: 24px; height: 24px; margin: 8px; accent-color: var(--berry); flex: none; cursor: pointer; }
+.tick { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -10px; cursor: pointer; } /* area sentuh, kotaknya tetap 24px */
+.check { min-height: 44px; gap: 10px; }
+[type=checkbox] { width: 24px; height: 24px; accent-color: var(--berry); flex: none; cursor: pointer; }
 summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chips button[aria-pressed=true] { background: var(--ink); color: #fff; }
+.chips button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
 .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .notes li { display: grid; }
 .note { padding: 16px; border-radius: 4px 4px 20px 4px; align-content: start; gap: 6px; min-height: 148px; }
@@ -91,7 +99,7 @@ summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 .note { position: relative; }
 .pin { position: absolute; top: 14px; right: 14px; display: grid; }
 .note:has(.pin) { padding-right: 44px; }
-.check { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.check { display: flex; align-items: center; cursor: pointer; }
 .tag { font-size: .875rem; color: var(--tone); font-weight: 600; }
 [data-tint] { background: var(--tint, var(--soft)); }
 [data-tint="0"] { --tint: #fff0b8; --tone: #6b5200; }
@@ -112,12 +120,11 @@ summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 .setting p { color: var(--muted); }
 .setting button { margin-top: 8px; }
 
-dialog { margin: auto; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 24px; border: 0; border-radius: 16px; color: inherit; }
+dialog { --pad: 24px; margin: auto; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: var(--pad); border: 0; border-radius: 16px; color: inherit; }
 dialog::backdrop { background: rgb(20 36 47 / .45); }
 dialog form, .gate { display: grid; gap: 16px; }
-dialog h2 { font-size: 1.375rem; }
 .field { display: grid; gap: 6px; }
-.field label { font-size: .9375rem; font-weight: 600; }
+.field label { font-size: .875rem; font-weight: 600; }
 .date { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid #8797a2; background: #fff; white-space: normal; text-align: left; }
 .date svg { color: var(--berry); }
 .date[aria-expanded=true] { border-color: var(--berry); }
@@ -125,17 +132,17 @@ dialog h2 { font-size: 1.375rem; }
 .month { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .month button { width: 44px; padding: 0; font-size: 1.5rem; line-height: 1; background: none; }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; padding: 8px; border-radius: 8px; background: var(--sheet); text-align: center; font-variant-numeric: tabular-nums; }
-.days span { font-size: .8125rem; color: var(--muted); padding: 4px 0; }
+.days span { font-size: .875rem; color: var(--muted); padding: 4px 0; }
 .days button { position: relative; min-width: 0; padding: 0; background: none; }
 .days span:first-child, .days button[aria-label^=Minggu] { color: var(--berry); }
 .days button[aria-current] { box-shadow: inset 0 0 0 2px var(--berry); font-weight: 650; }
 .days button[aria-pressed=true] { background: var(--berry); color: #fff; font-weight: 650; }
 .days .busy::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; }
-.hint { color: var(--muted); font-size: .9375rem; margin-top: -8px; }
+.hint { color: var(--muted); font-size: .875rem; margin-top: -8px; }
 .error { color: var(--late); font-weight: 600; }
 .error:empty { display: none; }
 /* Simpan selalu terlihat di formulir panjang. */
-.actions { display: flex; flex-wrap: wrap; gap: 8px; position: sticky; z-index: 1; bottom: -24px; margin: 0 -24px -24px; padding: 12px 24px 24px; background: var(--sheet); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; position: sticky; z-index: 1; bottom: calc(-1 * var(--pad)); margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad)); padding: 12px var(--pad) var(--pad); background: var(--sheet); }
 .end { margin-left: auto; }
 
 .gate { max-width: 420px; }
@@ -151,16 +158,26 @@ dialog h2 { font-size: 1.375rem; }
   .tools span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tools button[aria-current] svg { color: var(--berry); }
   main { padding: 16px 16px 32px; }
+  main:has(.add) { padding-bottom: 104px; } /* ruang supaya tombol + tidak menutupi baris terakhir */
+  .add { position: fixed; z-index: 2; right: 16px; bottom: calc(82px + env(safe-area-inset-bottom)); width: 60px; height: 60px; padding: 0; justify-content: center; border-radius: 50%; box-shadow: 0 4px 14px rgb(20 36 47 / .28); }
+  .add svg { width: 28px; height: 28px; }
+  .add span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #search { width: calc(100% - 44px); margin-inline: 0; }
   .tools:has(#lock:not([hidden])) + main #search { width: calc(100% - 92px); }
   #view { margin-top: 24px; }
   nav { position: fixed; z-index: 2; inset: auto 0 0; flex-direction: row; gap: 0; padding: 0 6px calc(6px + env(safe-area-inset-bottom)); background: var(--cabinet); align-self: auto; }
-  nav button { flex: 1; min-width: 0; min-height: 60px; flex-direction: column; justify-content: center; gap: 2px; padding: 0 2px; font-size: min(.8125rem, 4vw); border-radius: 0 0 12px 12px; }
+  nav button { flex: 1; min-width: 0; min-height: 60px; flex-direction: column; justify-content: center; gap: 2px; padding: 0 2px; font-size: min(.875rem, 4vw); border-radius: 0 0 12px 12px; }
   nav button::before { transform: scaleY(0); transform-origin: top; }
-  .row { flex-wrap: wrap; padding: 6px 0; }
+  .row { flex-wrap: wrap; padding: 2px 0; }
+  .note { min-height: 0; }
+  dialog { --pad: 16px; }
+  .calendar { padding: 8px 4px; }
+  .days { padding: 4px; gap: 2px; }
+  .list:has(.quiet) { gap: 16px; }
   .row:has(.quiet) .open { flex-basis: 100%; }
   .field .join { flex-wrap: wrap; }
   .field .join input { flex-basis: 100%; }
   #toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  body:has(.add) #toast { bottom: calc(154px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
