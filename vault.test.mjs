@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLock, seal, openVault, parseFile, merge, emptyData, randomPassword, safeUrl, nextChapter, nextDue, split } from './vault.js';
+import { createLock, seal, openVault, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, split } from './vault.js';
 
 const item = (id, updated, title = id) => ({ id, updated, title });
 
@@ -60,4 +60,13 @@ test('password tidak pernah masuk ke bagian terbuka', () => {
   const [open, secret] = split({ ...emptyData(), items: [{ id: 'a', type: 'note' }, { id: 'b', type: 'password', secret: 'x' }, { id: 'c', type: 'task' }] });
   assert.deepEqual(open.items.map(i => i.id), ['a', 'c']);
   assert.deepEqual(secret.items.map(i => i.id), ['b']);
+});
+
+test('halaman yang dibagikan: tautan, judul, dan chapter', () => {
+  assert.deepEqual(fromShare({ title: 'One Piece Chapter 1131 - Baca Online', text: 'https://contoh.com/op/1131' }), { title: 'One Piece', url: 'https://contoh.com/op/1131', chapter: 1131 });
+  assert.deepEqual(fromShare({ title: 'Spy x Family - Ch. 98.5', url: 'https://contoh.com/spy' }), { title: 'Spy x Family', url: 'https://contoh.com/spy', chapter: 98.5 });
+  assert.deepEqual(fromShare({ text: 'Lihat ini https://contoh.com/a' }), { title: 'Lihat ini', url: 'https://contoh.com/a' });
+  assert.deepEqual(fromShare({ title: 'Touch 5' }), { title: 'Touch 5', url: '' }); // "ch" di dalam kata bukan chapter
+  assert.deepEqual(fromShare({ title: 'Jahat', url: 'javascript:alert(1)' }), { title: 'Jahat', url: '' });
+  assert.deepEqual(fromShare({}), { title: '', url: '' });
 });

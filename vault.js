@@ -86,6 +86,14 @@ export function safeUrl(text) {
   } catch { return null; }
 }
 
+// Chrome di Android sering menaruh tautan di "text", bukan "url". Chapter diambil dari judul halaman jika tertulis.
+export function fromShare({ title = '', text = '', url = '' }) {
+  const link = safeUrl(url) || safeUrl(text.match(/https?:\/\/\S+/i)?.[0] ?? '') || '';
+  const name = (title.trim() || text.replace(/https?:\/\/\S+/gi, '').trim()).replace(/\s+/g, ' ').slice(0, 200);
+  const [, before, chapter] = name.match(/^(.+?)[\s,:|–-]+(?:chapter|chap|ch|bab)\.?\s*(\d+(?:\.\d+)?)/i) ?? [];
+  return { title: before ?? name, url: link, ...(chapter && { chapter: Number(chapter) }) };
+}
+
 export function nextChapter(comic) {
   if (comic.total && comic.chapter >= comic.total) return { chapter: comic.chapter, status: 'Tamat' };
   const chapter = Math.floor(comic.chapter || 0) + 1;

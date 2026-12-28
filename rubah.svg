@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 300">
+<style>
+.senang,.garis path{opacity:0}
+.api{transform-origin:204px 233px;transform:scale(.8,1)}
+.kaki{transform-origin:142px 214px}
+.ekor{transform-origin:160px 224px;transform:rotate(-20deg)}
+</style>
+<defs>
+    <linearGradient id="o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9147"/><stop offset="1" stop-color="#ee5a1c"/></linearGradient>
+    <linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#b9c6ee"/></linearGradient>
+  </defs>
+<g class="garis" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".8"><path d="M0 60h26"/><path d="M0 130h16"/><path d="M0 190h30"/><path d="M0 286h22"/></g><g class="gerak"><g transform="translate(4 30) scale(.87)"><g class="api"><path d="M206 210q76 23 0 46Z" fill="#ff7a33"/><path d="M204 220q44 13 0 26Z" fill="#ffd36b"/></g>
+<path d="M176 212l34-24 8 22-14 22ZM176 254l34 24 8-22-14-22Z" fill="#ff7a33"/><path d="M18 233C44 200 92 202 128 202h68q14 0 14 31t-14 31h-68c-36 0-84 2-110-31Z" fill="url(#s)"/><path d="M18 233c12-15 30-23 48-27v54c-18-4-36-12-48-27Z" fill="#ff7a33"/><path d="M196 202q14 0 14 31t-14 31h-10v-62Z" fill="#5f78f7"/><circle cx="88" cy="233" r="12" fill="#2f45c5" stroke="#fff" stroke-width="5"/></g><g transform="translate(20 34) scale(.74)"><g class="apung"><g transform="rotate(8 125 190)">
+    <g class="ekor">
+      <path d="M156 236c38 26 84 6 84-40 0-26-22-34-18-62-22 12-30 36-20 56 8 18-14 26-40 20Z" fill="url(#o)"/>
+      <path d="M239 186c-4-18-20-28-17-52-22 12-30 34-21 53 12-9 26-9 38-1Z" fill="#fff"/>
+    </g>
+    
+    <path d="M158 180c24 2 34 20 18 38" fill="none" stroke="#c9d4f5" stroke-width="26" stroke-linecap="round"/>
+    <path d="M94 158c-18 18-26 48-18 72 6 18 26 24 48 23 26-1 44-10 48-30 4-24-4-49-20-65Z" fill="url(#s)"/>
+    <g transform="rotate(-4 124 208)"><rect x="96" y="186" width="56" height="40" rx="8" fill="#2f45c5"/><path d="M96 206h56" stroke="#101a4d" stroke-width="3"/><path d="M116 196h16M116 216h16" stroke="#ff7a33" stroke-width="5" stroke-linecap="round"/></g>
+    <circle cx="173" cy="221" r="14" fill="#5f78f7"/>
+    <g class="lambai">
+      <path d="M94 184c-30 12-54 2-66-24" fill="none" stroke="#e6ecfd" stroke-width="26" stroke-linecap="round"/>
+      <path transform="translate(-23 20) rotate(-10 46 130)" d="M36 139c-9-10-10-26-1-31 6-3 10 1 12 6 1-9 12-10 14-1 2 11 0 20-5 28Z" fill="#5f78f7" stroke="#5f78f7" stroke-width="6" stroke-linejoin="round"/>
+    </g>
+    <g class="kepala"><g transform="rotate(-14 124 158) translate(27 15) scale(.88)">
+      <circle cx="122" cy="88" r="76" fill="#dfe9ff" opacity=".32"/>
+      <path d="M74 84 70 30 112 58Z" fill="url(#o)" stroke="#f36a26" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M170 84 178 34 132 58Z" fill="url(#o)" stroke="#f36a26" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M79 66 78 44 98 57ZM165 66 170 48 146 57Z" fill="#101a4d"/>
+      <path d="M66 90c0-26 26-38 56-38s56 12 56 38c0 28-34 52-56 57-22-5-56-29-56-57Z" fill="url(#o)"/>
+      <path d="M66 92c18-6 40 4 56 30 16-26 38-36 56-30-2 29-34 50-56 55-22-5-54-26-56-55Z" fill="#fff"/>
+      <g class="mata"><ellipse cx="98" cy="93" rx="8" ry="10" fill="#101a4d"/><ellipse cx="146" cy="93" rx="8" ry="10" fill="#101a4d"/><circle cx="101" cy="89" r="3" fill="#fff"/><circle cx="149" cy="89" r="3" fill="#fff"/></g>
+      <g class="senang" fill="none" stroke="#101a4d" stroke-width="6" stroke-linecap="round"><path d="M89 96q9-13 18 0M137 96q9-13 18 0"/></g>
+      <path d="M113 117q9-5 18 0-2 9-9 11-7-2-9-11Z" fill="#101a4d"/>
+      <path d="M110 131q6 5 12-1 6 6 12 1-3 12-12 12t-12-12Z" fill="#b0123c" stroke="#101a4d" stroke-width="2.500" stroke-linejoin="round"/>
+      <circle cx="122" cy="88" r="76" fill="none" stroke="#fff" stroke-width="5"/>
+      <path d="M62 78c4-22 16-36 34-44" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".9"/>
+    </g></g>
+    <path d="M86 160q38 16 74-2" fill="none" stroke="#ff7a33" stroke-width="16" stroke-linecap="round"/>
+  </g></g>
+</g><g transform="translate(-26 0)"><g class="kaki" fill="none" stroke-linecap="round"><path d="M142 214c-10 8-16 22-16 40" stroke="#e6ecfd" stroke-width="24"/><path d="M125 262l-10 4" stroke="#5f78f7" stroke-width="22"/></g></g></g>
+</svg>

@@ -9,7 +9,7 @@ import { basename, extname, join } from 'node:path';
 import { openVault } from './vault.js';
 
 const MASTER = 'kunci uji yang panjang';
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const CHROME = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => p && existsSync(p));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -60,7 +60,13 @@ function pageTools() {
     copied: [],
     sees: text => wait(() => document.body.innerText.includes(text), `teks "${text}"`),
     click: async text => (await wait(() => [...root().querySelectorAll('button,summary,input[type=checkbox]')].find(b => seen(b) && !b.disabled && [b.innerText.trim(), b.getAttribute('aria-label')].includes(text)), `tombol "${text}"`)).click(),
-    open: async title => (await wait(() => [...document.querySelectorAll('.open')].find(b => b.querySelector('.title').textContent === title), `item "${title}"`)).click(),
+    // Butir di halaman lain dicari seperti orang mencarinya: buka halaman berikutnya, lalu kembali ke yang pertama.
+    find: title => wait(() => {
+      const found = [...document.querySelectorAll('.open')].find(b => b.querySelector('.title').textContent === title);
+      if (!found && !document.querySelector('dialog[open]')) (document.querySelector('.pager [data-k=next]:enabled') ?? document.querySelector('.pager [data-k=p0]'))?.click();
+      return found;
+    }, `item "${title}"`),
+    open: async title => (await T.find(title)).click(),
     fill: async values => {
       for (const [name, value] of Object.entries(values)) {
         const e = await wait(() => root().querySelector(`[name="${name}"]`), `kolom ${name}`);
@@ -97,8 +103,9 @@ function pageTools() {
 
 // ---------- server, browser terpisah, tab ----------
 async function serve(t) {
-  const state = { mode: 'ok' };
+  const state = { mode: 'ok', log: [] };
   const server = createServer((req, res) => {
+    state.log.push(`${req.method} ${req.url}`);
     if (state.mode === 'hang') return;
     const path = new URL(req.url, 'http://x').pathname, name = path.endsWith('/') ? 'index.html' : basename(path), file = join(import.meta.dirname, name);
     if (state.mode === 'error' || !existsSync(file)) return res.writeHead(state.mode === 'error' ? 503 : 404).end('galat');
@@ -253,7 +260,7 @@ e2e('catatan: jenis yang sama disatukan, disaring, dicari, dan disematkan', asyn
     const titles = () => [...document.querySelectorAll('#view .title')].map(e => e.textContent);
     await T.add('Catatan', 'Tambah catatan', { title: 'Soto', label: 'Resep', body: 'kunyit' });
     await T.click('Catatan'); await T.click('Tambah catatan'); document.querySelector('[name=pinned]').checked = true;
-    await T.fill({ title: 'Rendang', label: 'resep' }); await T.click('Simpan'); await T.closed();
+    await T.fill({ title: 'Rendang', label: ' ', newLabel: 'resep' }); await T.click('Simpan'); await T.closed();
     await T.add('Catatan', 'Tambah catatan', { title: 'Novel', label: 'Ide' });
     const all = titles(); await T.click('Resep'); const filtered = titles();
     const search = document.querySelector('#search'); search.value = 'KUNYIT'; search.dispatchEvent(new Event('input'));
@@ -290,7 +297,7 @@ e2e('isi berupa HTML tampil sebagai teks, tautan javascript: ditolak', async t =
   const { tab, run } = await laci(t);
   const bad = '<img src=x onerror="window.kena=1"><script>window.kena=1</script>';
   await run(async bad => {
-    await T.add('Catatan', 'Tambah catatan', { title: bad, body: bad, label: '<b>x</b>' });
+    await T.add('Catatan', 'Tambah catatan', { title: bad, body: bad, label: ' ', newLabel: '<b>x</b>' });
     await T.sees(bad);
     await T.click('Komik'); await T.click('Tambah komik'); await T.fill({ title: bad, url: 'javascript:window.kena=1' }); await T.click('Simpan');
     await T.sees('Tautan tidak valid');
@@ -496,7 +503,7 @@ e2e('jam perangkat lain lebih cepat: suntingan di sini tetap menang', async t =>
   assert.equal(count, 0);
 });
 
-const cached = () => T.wait(async () => navigator.serviceWorker.controller && (await caches.open('laci-1').then(c => c.keys())).length >= 7, 'salinan offline siap');
+const cached = () => T.wait(async () => navigator.serviceWorker.controller && (await caches.open('laci-1').then(c => c.keys())).length >= 12, 'salinan offline siap');
 for (const mode of ['down', 'error', 'hang']) e2e(`server ${mode}: Laci terbuka dari salinan`, async t => {
   const { site, tab, run } = await laci(t);
   await run(async () => { await T.fill({ title: 'Masih ada' }); await T.click('Tambah'); });
@@ -631,6 +638,397 @@ e2e('HP: area sentuh cukup besar, huruf seragam, daftar rapat', async t => {
   assert.ok(tasks >= 6, `hanya ${tasks} tugas terlihat`);
 });
 
+e2e('bagikan ke Laci: komik baru, komik lama diperbarui, juga offline, tanpa mengirim isinya ke server', async t => {
+  const { site, tab, run } = await laci(t);
+  await run(cached);
+  // Meniru Chrome: POST dari halaman tanpa CSP yang berada di dalam jangkauan service worker.
+  const share = async values => {
+    await tab.cdp('Page.navigate', { url: `${site.url}style.css` });
+    await sleep(300);
+    await run(values => {
+      const form = document.createElement('form');
+      Object.assign(form, { method: 'post', enctype: 'multipart/form-data', action: 'bagikan' });
+      for (const [name, value] of Object.entries(values)) form.append(Object.assign(document.createElement('input'), { name, value }));
+      document.body.append(form); form.submit();
+    }, values);
+    await sleep(300);
+    await tab.ready();
+    return run(async () => { await T.wait(() => document.querySelector('dialog[open]'), 'formulir'); return { ...Object.fromEntries(new FormData(document.querySelector('dialog form'))), judul: document.querySelector('dialog h2').textContent, hash: location.hash }; });
+  };
+  const first = await share({ title: 'One Piece Chapter 1130 - Baca', text: 'https://contoh.com/rahasia/1130' });
+  assert.deepEqual([first.judul, first.title, first.chapter, first.url, first.hash], ['Tambah komik', 'One Piece', '1130', 'https://contoh.com/rahasia/1130', '']);
+  await run(async () => { await T.click('Simpan'); await T.closed(); });
+  await tab.open();
+  assert.equal(await run(() => !!document.querySelector('dialog[open]')), false);
+  assert.ok(site.log.length > 5 && !site.log.some(l => l.includes('rahasia') || l.startsWith('POST')), site.log.join());
+  site.stop();
+  const next = await share({ title: 'ONE PIECE chapter 1131', text: 'https://contoh.com/rahasia/1131' });
+  assert.deepEqual([next.judul, next.title, next.chapter], ['Ubah komik', 'One Piece', '1131']);
+  await run(async () => { await T.click('Simpan'); await T.closed(); });
+  const all = await run(() => T.stored());
+  assert.deepEqual(all.map(c => [c.title, c.chapter, c.url]), [['One Piece', 1131, 'https://contoh.com/rahasia/1131']]);
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('rubah melompat hanya saat tugas terakhir hari ini selesai, dan bisa dimatikan', async t => {
+  const { tab, run } = await laci(t);
+  const jumps = () => run(() => getComputedStyle(document.querySelector('#view header'), '::after').animationName);
+  await run(async () => { for (const title of ['Satu', 'Dua']) { await T.fill({ title }); await T.click('Tambah'); } await T.click('Selesai: Satu'); });
+  await sleep(800);
+  assert.equal(await jumps(), 'none');
+  await run(async () => { await T.click('Selesai: Dua'); await T.sees('Semua tugas hari ini selesai.'); });
+  await sleep(800); // rubah melompat setelah centangnya selesai bergerak
+  assert.equal(await jumps(), 'jump');
+  await run(() => T.click('Urungkan'));
+  assert.equal(await run(() => T.stored().filter(i => i.done).length), 1);
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await run(() => T.click('Selesai: Dua'));
+  assert.equal(await jumps(), 'none');
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [] });
+  await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=still]').click(); });
+  await tab.open();
+  await run(async () => { await T.click('Hari ini'); await T.click('Selesai: Dua'); });
+  assert.equal(await run(() => T.stored().filter(i => i.done).length), 1);
+  await run(() => T.click('Selesai: Dua'));
+  assert.equal(await run(() => T.stored().filter(i => i.done).length), 2);
+  await sleep(800);
+  assert.equal(await jumps(), 'none');
+});
+
+e2e('Komik dan Catatan: saringan satu baris yang bisa digeser, dan pencarian di dalamnya', async t => {
+  const { tab, run } = await laci(t);
+  await run(() => {
+    const labels = ['Resep', 'Ide', 'Belanja', 'Penting', 'Kerja', 'Kuliah', 'Sehat', 'Rumah'];
+    const items = [['One Piece', 'Dibaca'], ['Blue Lock', 'Rencana'], ['Solo Leveling', 'Berhenti']].map(([title, status], i) => ({ id: 'c' + i, type: 'comic', title, status, updated: i + 1 }));
+    items.push(...labels.map((label, i) => ({ id: 'n' + i, type: 'note', title: 'Catatan ' + label, label, body: i ? 'Isi' : 'Kunyit 3 ruas', updated: i + 1 })));
+    localStorage['laci-open'] = JSON.stringify({ items, deleted: {}, labels, lastBackup: Date.now() });
+  });
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: true });
+  await tab.cdp('Page.bringToFront');
+  await tab.open();
+  const bar = () => run(() => { const b = document.querySelector('.slide'), r = b.getBoundingClientRect(), on = b.querySelector('[aria-pressed=true]').getBoundingClientRect(); return { x: b.scrollLeft, y: r.top + r.height / 2, high: r.height, more: b.scrollWidth > b.clientWidth, seen: on.left >= 0 && on.right <= innerWidth, on: b.querySelector('[aria-pressed=true]').textContent, wide: document.documentElement.scrollWidth > innerWidth }; });
+  const titles = () => run(() => [...document.querySelectorAll('#view .title')].map(e => e.textContent));
+  const type = value => run(value => { const i = document.querySelector('[data-k=find]'); i.focus(); i.value = value; i.dispatchEvent(new Event('input', { bubbles: true })); return i.isConnected && document.activeElement === i; }, value);
+  for (const [page, last, query, expected] of [['Komik', 'Berhenti', 'blue', ['Blue Lock']], ['Catatan', 'Rumah', 'KUNYIT', ['Catatan Resep']]]) {
+    await run(p => T.click(p), page);
+    let b = await bar();
+    assert.ok(b.high < 60 && b.more && !b.wide, JSON.stringify(b));
+    // Geser dengan mouse: barisnya bergerak, saringannya tidak ikut tertekan.
+    const mouse = (type, x) => tab.cdp('Input.dispatchMouseEvent', { type, x, y: b.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+    await mouse('mousePressed', 300); for (const x of [250, 180, 120]) await mouse('mouseMoved', x); await mouse('mouseReleased', 120);
+    b = await bar();
+    assert.ok(b.x > 30 && b.on === 'Semua', JSON.stringify(b));
+    assert.equal(await type(query), true);
+    assert.deepEqual(await titles(), expected);
+    await run(l => T.click(l), last);
+    b = await bar();
+    assert.ok(b.on === last && b.seen && b.x > 0, JSON.stringify(b));
+    await run(l => T.sees(`yang cocok di ${l}`), last);
+    await type('');
+    assert.equal((await titles()).length, 1);
+    await run(() => T.click('Semua'));
+    assert.ok((await bar()).seen);
+    await type(query);
+    await run(async p => { await T.click('Hari ini'); await T.click(p); }, page);
+    assert.ok((await titles()).length > 1); // pencarian lama tidak tertinggal
+  }
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('Hari ini: pilih hari digeser halus, dan langsung jika animasi dikurangi', async t => {
+  const { tab, run } = await laci(t);
+  const pick = n => run(n => {
+    document.querySelector(`[data-k=d${n}]`).click();
+    const moving = document.getAnimations().filter(a => a.effect.getTiming().duration === 320);
+    return { count: moving.length, from: moving.find(a => a.effect.pseudoElement)?.effect.getKeyframes()[0].transform ?? '', on: document.querySelector('.week [aria-pressed=true]').dataset.k };
+  }, n);
+  const right = await pick(4), left = await pick(1);
+  assert.deepEqual([right.count, right.on, left.on], [3, 'd4', 'd1']);
+  assert.match(right.from, /translateX\(-\d/);
+  assert.match(left.from, /translateX\(\d/);
+  assert.equal((await pick(1)).count, 0);
+  await run(async () => { await T.fill({ title: 'Besok' }); await T.click('Tambah'); await T.sees('Besok'); });
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  assert.equal((await pick(5)).count, 0);
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('pindah bagian dan perubahan daftar bergerak halus, dan langsung jika animasi dikurangi', async t => {
+  const { tab, run } = await laci(t);
+  await run(() => { localStorage['laci-open'] = JSON.stringify({ items: ['A', 'B', 'C'].map((title, i) => ({ id: title, type: 'note', title, label: '', body: '', pinned: false, updated: 9 - i })), deleted: {}, labels: [], lastBackup: Date.now() }); });
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: true });
+  await tab.open();
+  const moves = (page, ms) => run((page, ms) => {
+    if (page) document.querySelector(`[data-page=${page}]`).click();
+    return { from: document.getAnimations().filter(a => a.effect.getTiming().duration === ms).map(a => a.effect.getKeyframes()[0].transform ?? '').filter(Boolean), wide: document.documentElement.scrollWidth > innerWidth };
+  }, page, ms);
+  const right = await moves('note', 280), left = await moves('today', 280);
+  assert.ok(right.from.length && right.from.every(v => v === 'translateX(28px)') && !right.wide, JSON.stringify(right));
+  assert.ok(left.from.length && left.from.every(v => v === 'translateX(-28px)') && !left.wide, JSON.stringify(left));
+  assert.equal((await moves('today', 280)).from.length, 0); // menekan bagian yang sama tidak memutar ulang
+  // C disematkan: naik ke atas, A dan B turun.
+  await run(async () => { await T.click('Catatan'); await new Promise(r => setTimeout(r, 350)); document.querySelector('[data-k=oC]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+  const pinned = await run(() => { [...document.querySelectorAll('dialog button')].find(b => b.textContent === 'Sematkan').click(); return document.getAnimations().filter(a => a.effect.getTiming().duration === 240).length; });
+  assert.equal(pinned, 3);
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await sleep(350);
+  assert.equal((await moves('comic', 280)).from.length, 0);
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('mencentang tugas: langsung tersimpan, bergerak dulu, baru barisnya pindah', async t => {
+  const { tab, run } = await laci(t);
+  await run(() => { localStorage['laci-open'] = JSON.stringify({ items: ['A', 'B', 'C'].map((title, i) => ({ id: title, type: 'task', title, note: '', due: '', done: 0, updated: i + 1 })), deleted: {}, labels: [], lastBackup: Date.now() }); });
+  await tab.open();
+  await run(() => T.click('Tugas'));
+  const tick = id => run(id => {
+    document.querySelector(`[data-k=c${id}]`).click();
+    return { saved: T.stored().filter(i => i.done).map(i => i.id).sort().join(''), moving: document.querySelectorAll('.ticked').length, rows: document.querySelectorAll('#view .list:not(details .list) .title').length };
+  }, id);
+  // Dua tugas dicentang beruntun: yang kedua tidak bergeser sebelum jari sampai.
+  assert.deepEqual(await tick('A'), { saved: 'A', moving: 1, rows: 3 });
+  assert.deepEqual(await tick('B'), { saved: 'AB', moving: 2, rows: 3 });
+  await run(() => T.sees('Selesai (2)'));
+  assert.equal(await run(() => document.querySelectorAll('.ticked').length), 0);
+  // Berubah pikiran selagi bergerak, lalu pindah bagian selagi bergerak.
+  await tick('C');
+  assert.equal((await tick('C')).saved, 'AB');
+  await tick('C');
+  await run(() => T.click('Komik')); await sleep(800);
+  assert.equal(await run(() => document.querySelector('h1').textContent), 'Komik');
+  await run(() => T.click('Tugas'));
+  await run(() => T.sees('Selesai (3)'));
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await run(() => { document.querySelector('details').open = true; });
+  await tick('A');
+  assert.deepEqual(await tick('A'), { saved: 'ABC', moving: 0, rows: 0 });
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('pengingat backup: hanya di Hari ini, bisa ditutup, dan kembali setelah 14 hari', async t => {
+  const { tab, run } = await laci(t);
+  const shown = () => run(() => { const r = document.querySelector('#remind'); return getComputedStyle(r).display !== 'none' && r.innerText.split('\n')[0]; });
+  assert.equal(await shown(), false); // belum ada data
+  await run(() => { localStorage['laci-open'] = JSON.stringify({ items: [{ id: 'a', type: 'note', title: 'A', label: '', body: '', updated: 1 }], deleted: {}, labels: [], lastBackup: 0 }); });
+  await tab.open();
+  assert.equal(await shown(), 'Data belum dibackup.');
+  await run(() => T.click('Tugas'));
+  assert.equal(await shown(), false);
+  await run(() => T.click('Hari ini'));
+  assert.ok(await shown());
+  await run(() => T.click('Tutup pengingat backup'));
+  assert.equal(await shown(), false);
+  await tab.open();
+  assert.equal(await shown(), false);
+  await run(() => { localStorage['laci-nanti'] = String(Date.now() - 15 * 86400_000); });
+  await tab.open();
+  assert.ok(await shown());
+  await run(() => { const d = JSON.parse(localStorage['laci-open']); d.lastBackup = Date.now() - 86400_000; localStorage['laci-open'] = JSON.stringify(d); });
+  await tab.open();
+  assert.equal(await shown(), false);
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('bintang di kepala halaman bergerak terus, dan diam jika dimatikan atau animasi dikurangi', async t => {
+  const { tab, run } = await laci(t);
+  const drift = () => run(() => document.getAnimations().find(a => a.animationName === 'drift')?.currentTime ?? null);
+  const first = await drift();
+  await sleep(300);
+  await run(async () => { await T.fill({ title: 'A' }); await T.click('Tambah'); await T.click('Catatan'); });
+  const phase = await run(() => { const a = document.getAnimations().find(a => a.animationName === 'drift'); return Math.abs(a.currentTime - a.effect.getTiming().delay - performance.now()); });
+  assert.ok(first !== null && phase < 100, `${first} ${phase}`); // digambar ulang tanpa mengulang dari awal
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  assert.equal(await drift(), null);
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [] });
+  await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=still]').click(); });
+  assert.equal(await drift(), null);
+});
+
+e2e('jenis catatan: dipilih dari dropdown, dan jenis baru dibuat di dalamnya', async t => {
+  const { tab, run } = await laci(t);
+  const r = await run(async () => {
+    await T.click('Catatan'); await T.click('Tambah catatan');
+    const select = document.querySelector('[name=label]'), fresh = document.querySelector('[name=newLabel]');
+    const out = { tag: select.tagName, first: [...select.options].map(o => o.text), hidden: fresh.checkVisibility() };
+    await T.fill({ title: 'Lari pagi', label: ' ' });
+    out.focused = document.activeElement === fresh;
+    await T.click('Simpan'); out.emptyRefused = document.querySelector('dialog').open;
+    await T.fill({ newLabel: '   ' }); await T.click('Simpan'); await T.sees('Isi nama jenis barunya dulu.');
+    await T.fill({ newLabel: ' Olahraga ' }); await T.click('Simpan'); await T.closed();
+    document.querySelector('.note').click(); await T.wait(() => document.querySelector('[name=label]'), 'formulir');
+    out.kept = document.querySelector('[name=label]').value;
+    await T.fill({ label: '' }); await T.click('Simpan'); await T.closed();
+    return { ...out, saved: T.stored().map(i => [i.label, 'newLabel' in i]) };
+  });
+  assert.deepEqual(r, { tag: 'SELECT', first: ['Tanpa jenis', 'Ide', 'Penting', 'Belanja', 'Resep', 'Buat jenis baru…'], hidden: false, focused: true, emptyRefused: true, kept: 'Olahraga', saved: [['', false]] });
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('catatan dibagi 6 per halaman: pindah halaman, mencari, menyaring, dan menghapus isi halaman terakhir', async t => {
+  const { tab, run } = await laci(t);
+  const seed = n => run(n => { localStorage['laci-open'] = JSON.stringify({ items: Array.from({ length: n }, (_, i) => ({ id: 'n' + i, type: 'note', title: 'Catatan ' + (i + 1), label: i < 7 ? 'Ide' : '', body: '', pinned: false, updated: 1000 - i })), deleted: {}, labels: ['Ide'], lastBackup: Date.now() }); }, n);
+  await seed(13);
+  await tab.open();
+  const see = () => run(() => ({ titles: [...document.querySelectorAll('.note .title')].map(e => e.textContent.slice(8)).join(), pages: [...document.querySelectorAll('.pager button, .pager span')].slice(1, -1).map(e => e.hasAttribute('aria-current') ? `[${e.textContent}]` : e.textContent).join(' ') }));
+  const click = (...names) => run(async names => { for (const n of names) await T.click(n); }, names);
+  await click('Catatan');
+  assert.deepEqual(await see(), { titles: '1,2,3,4,5,6', pages: '[1] 2 3' });
+  await click('Halaman berikutnya');
+  assert.deepEqual(await see(), { titles: '7,8,9,10,11,12', pages: '1 [2] 3' });
+  await click('Halaman 3');
+  assert.deepEqual(await see(), { titles: '13', pages: '1 2 [3]' });
+  // Catatan terakhir di halaman 3 dihapus: mundur ke halaman 2, bukan halaman kosong.
+  await run(async () => { document.querySelector('.note').click(); await T.click('Hapus'); await T.closed(); });
+  assert.deepEqual(await see(), { titles: '7,8,9,10,11,12', pages: '1 [2]' });
+  await click('Ide');
+  assert.deepEqual(await see(), { titles: '1,2,3,4,5,6', pages: '[1] 2' });
+  await click('Halaman 2');
+  await run(() => T.fill({}));
+  await run(() => { const i = document.querySelector('[data-k=find]'); i.value = 'Catatan 3'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+  assert.deepEqual(await see(), { titles: '3', pages: '' }); // pencarian mencakup semua halaman
+  await seed(60); await tab.open();
+  await click('Catatan');
+  assert.equal((await see()).pages, '[1] 2 3 … 10');
+  await click('Halaman 3', 'Halaman berikutnya');
+  assert.equal((await see()).pages, '1 … [4] … 10');
+  await click('Halaman 10');
+  assert.equal((await see()).pages, '1 … 8 9 [10]');
+  assert.equal(await run(() => document.querySelector('[aria-label="Halaman berikutnya"]').disabled), true);
+  await run(async () => { await T.click('Tambah catatan'); await T.fill({ title: 'Catatan baru' }); await T.click('Simpan'); await T.closed(); });
+  assert.match((await see()).titles, /^baru,1,/);
+  // Komik: 10 per halaman, dan pindah bagian selalu mulai dari halaman pertama.
+  await run(() => { localStorage['laci-open'] = JSON.stringify({ items: Array.from({ length: 23 }, (_, i) => ({ id: 'c' + i, type: 'comic', title: 'Komik ' + String(i + 1).padStart(2, '0'), status: 'Dibaca', chapter: 1, updated: 1000 - i })), deleted: {}, labels: [], lastBackup: Date.now() }); });
+  await tab.open();
+  const comics = () => run(() => [...document.querySelectorAll('#view .title')].map(e => e.textContent.slice(6)));
+  await click('Komik');
+  assert.equal((await comics()).length, 10);
+  await click('Halaman 3');
+  assert.deepEqual(await comics(), ['21', '22', '23']);
+  await click('Hari ini', 'Komik');
+  assert.equal((await comics())[0], '01');
+  await run(async () => { await T.click('Tambah komik'); await T.fill({ title: 'Komik 15b' }); await T.click('Simpan'); await T.closed(); });
+  assert.ok((await comics()).includes('15b')); // komik baru langsung terlihat walau ada di halaman 2
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('catatan ditahan: sematkan, lepas, hapus, dan tidak terbuka saat digulir', async t => {
+  const { tab, run } = await laci(t);
+  await run(() => { localStorage['laci-open'] = JSON.stringify({ items: Array.from({ length: 12 }, (_, i) => ({ id: 'n' + i, type: 'note', title: 'Catatan ' + i, label: '', body: 'Isi', pinned: false, updated: 100 - i })), deleted: {}, labels: [], lastBackup: Date.now() }); });
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: true });
+  await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await tab.cdp('Page.bringToFront');
+  await tab.open();
+  await run(() => T.click('Catatan'));
+  const at = title => run(title => { const r = [...document.querySelectorAll('.note')].find(b => b.querySelector('.title').textContent === title).getBoundingClientRect(); return { x: r.x + 80, y: r.y + r.height / 2 }; }, title);
+  const touch = (type, p) => tab.cdp('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
+  const hold = async (title, ms = 750) => { const p = await at(title); await touch('touchStart', p); await sleep(ms); await touch('touchEnd'); await sleep(150); };
+  const menu = () => run(() => document.querySelector('dialog[open]')?.innerText.split(/\n+/).filter(Boolean) ?? null);
+  const first = () => run(() => document.querySelector('.note .title').textContent);
+
+  // Jari diangkat tepat di atas tombol menu: tidak boleh ada yang tertekan.
+  for (const title of ['Catatan 0', 'Catatan 1', 'Catatan 2']) {
+    await hold(title);
+    assert.deepEqual(await menu(), [title, 'Sematkan', 'Hapus', 'Batal']);
+    // Sentuhan berikutnya di dalam menu harus bekerja lagi.
+    const p = await run(() => { const r = [...document.querySelectorAll('dialog button')].at(-1).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await touch('touchStart', p); await touch('touchEnd');
+    await run(() => T.closed());
+  }
+  assert.equal(await run(() => T.stored().filter(i => !i.pinned).length), 12);
+  await hold('Catatan 1');
+  await run(async () => { await T.click('Sematkan'); await T.closed(); });
+  assert.equal(await first(), 'Catatan 1');
+  await hold('Catatan 1');
+  assert.deepEqual(await menu(), ['Catatan 1', 'Lepas sematan', 'Hapus', 'Batal']);
+  await run(async () => { await T.click('Lepas sematan'); await T.closed(); });
+  assert.equal(await run(() => T.stored().some(i => i.pinned)), false);
+  await hold('Catatan 2');
+  await run(async () => { await T.click('Hapus'); await T.closed(); });
+  assert.equal(await run(() => T.stored().length), 11);
+  await run(() => T.click('Urungkan'));
+  assert.equal(await run(() => T.stored().length), 12);
+
+  // Menggulir dengan jari tidak membuka menu.
+  await run(() => scrollTo(0, 0));
+  const p = await at('Catatan 1');
+  await touch('touchStart', p); for (let d = 20; d <= 100; d += 20) await touch('touchMove', { x: p.x, y: p.y - d });
+  await sleep(700); assert.equal(await menu(), null); await touch('touchEnd');
+  // Sentuhan biasa tetap membuka catatannya.
+  await run(() => scrollTo(0, 0)); await sleep(300);
+  await hold('Catatan 1', 60);
+  assert.equal(await run(() => T.wait(() => document.querySelector('dialog h2'), 'formulir').then(e => e.textContent)), 'Ubah catatan');
+  await run(async () => { await T.click('Batal'); await T.closed(); });
+  // Klik kanan di PC.
+  await run(() => document.querySelector('.note').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  assert.equal((await menu())[1], 'Sematkan');
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('rubah di Hari ini bergerak, dan diam jika dimatikan atau animasi dikurangi', async t => {
+  const { tab, run } = await laci(t);
+  // Berkas yang dipakai diperiksa langsung: membandingkan gambar layar tertipu derau satu piksel dari Chrome.
+  const moves = async () => {
+    const url = await run(async () => { await T.click('Hari ini'); return getComputedStyle(document.querySelector('#view header'), '::after').backgroundImage.slice(5, -2); });
+    const { readFile } = await import('node:fs/promises');
+    return (await readFile(new URL(url.split('/').pop(), import.meta.url), 'utf8')).includes('@keyframes');
+  };
+  assert.equal(await moves(), true);
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  assert.equal(await moves(), false);
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [] });
+  await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=still]').click(); });
+  assert.equal(await moves(), false);
+  await tab.open();
+  assert.equal(await moves(), false);
+});
+
+e2e('terang dan gelap: semua teks terbaca', async t => {
+  const { tab, run } = await laci(t);
+  await run(() => {
+    const day = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv'); }, labels = 'abcdefgh'.split('');
+    const items = [[-2, 0], [0, 0], [1, 0], [0, 1]].map(([n, done], i) => ({ id: 't' + i, type: 'task', title: 'Tugas ' + i, note: 'Keterangan', due: day(n), done, updated: i + 1 }));
+    items.push({ id: 'c', type: 'comic', title: 'Komik', status: 'Dibaca', chapter: 3, url: 'https://contoh.com/', updated: 1 }, ...[...labels, ''].map((label, i) => ({ id: 'n' + i, type: 'note', title: 'Catatan', label, body: 'Isi', updated: i + 1 })));
+    localStorage['laci-open'] = JSON.stringify({ items, deleted: {}, labels, lastBackup: 0 });
+  });
+  await tab.open();
+  const sheets = {};
+  for (const value of ['light', 'dark']) {
+    await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+    const { low, seen, sheet } = await run(async () => {
+      const low = new Set(); let seen = 0;
+      const parse = c => c.match(/[\d.]+/g).map(Number);
+      const lum = c => { const [r, g, b] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+      const root = getComputedStyle(document.documentElement).backgroundColor;
+      const behind = e => {
+        for (; e; e = e.parentElement) {
+          if (e.matches('nav [aria-current], .week [aria-pressed=true]')) return parse(root); // latarnya di ::before
+          const c = parse(getComputedStyle(e).backgroundColor);
+          if (c.length < 4 || c[3] === 1) return c;
+        }
+        return parse(root);
+      };
+      const look = where => { for (const e of document.querySelectorAll('body *')) {
+        if (!e.checkVisibility() || e.matches('header h1') || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+        const a = lum(parse(getComputedStyle(e).color).slice(0, 3)), b = lum(behind(e).slice(0, 3)), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        seen++;
+        if (ratio < 4.5) low.add(`${where}: "${e.textContent.slice(0, 20)}" ${ratio.toFixed(2)}`);
+      } };
+      for (const p of ['Hari ini', 'Tugas', 'Catatan', 'Komik', 'Password', 'Pengaturan']) { await T.click(p); look(p); }
+      await T.click('Tugas'); await T.click('Tambah tugas'); document.querySelector('.date').click(); look('formulir'); await T.click('Hari ini'); document.querySelector('.date').click(); look('kalender');
+      document.querySelector('dialog').close(); await T.closed();
+      await T.click('Catatan'); await T.click('Tambah catatan'); const kind = document.querySelector('[name=label]');
+      for (const o of [...kind.options]) { kind.value = o.value; kind.dispatchEvent(new Event('input', { bubbles: true })); look(`catatan ${o.value}`); }
+      document.querySelector('dialog').close(); await T.closed();
+      await T.click('Komik'); await T.click('Tambah satu chapter Komik'); look('pesan');
+      return { low: [...low], seen, sheet: root };
+    });
+    assert.deepEqual(low, [], value);
+    assert.ok(seen > 100);
+    sheets[value] = sheet;
+  }
+  assert.notEqual(sheets.light, sheets.dark);
+});
+
 e2e('dipasang di subfolder seperti /laci/: manifest dan salinan offline tetap jalan', async t => {
   const site = await serve(t); site.url += 'laci/';
   const tab = await (await device(t, site)).tab();
@@ -710,7 +1108,7 @@ test('14 hari di PC dan HP: tidak ada data hilang, tertukar, atau salah tanggal'
     },
     async baca(d) {
       const i = pick(live(d, 'comic').filter(i => i.chapter < i.total)); if (!i) return;
-      await d.run(async title => { await T.click('Komik'); await T.click(`Tambah satu chapter ${title}`); }, i.title);
+      await d.run(async title => { await T.click('Komik'); await T.find(title); await T.click(`Tambah satu chapter ${title}`); }, i.title);
       note(d, i, { chapter: i.chapter + 1 });
     },
     async password(d) {

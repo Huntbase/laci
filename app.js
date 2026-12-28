@@ -1,9 +1,11 @@
-import { createLock, seal, openVault, openWithKey, parseFile, merge, emptyData, randomPassword, safeUrl, nextChapter, nextDue, REPEATS, split } from './vault.js';
+import { createLock, seal, openVault, openWithKey, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, REPEATS, split } from './vault.js';
 
 const STORE = 'laci-vault'; // password, terenkripsi
 const OPEN = 'laci-open'; // tugas, komik, catatan: tanpa enkripsi supaya terbuka tanpa password
 const IDLE = 5 * 60_000;
 const CLIP = 30_000;
+const STILL = 'laci-still'; // rubah dan bintang tidak bergerak
+const LATER = 'laci-nanti'; // kapan pengingat backup ditutup di perangkat ini
 const DAY = 86_400_000;
 const STATUS = ['Dibaca', 'Rencana', 'Jeda', 'Tamat', 'Berhenti'];
 const SECTIONS = ['task', 'note', 'comic', 'password']; // urutan menu dan hasil pencarian
@@ -15,9 +17,9 @@ const dialog = $('dialog'), view = $('view'), search = $('search');
 
 let data = JSON.parse(localStorage.getItem(OPEN)) ?? emptyData();
 let vault, lock, gateForm; // vault dan lock hanya terisi saat bagian Password terbuka
-let page = history.state?.page ?? 'today', day = 0, lastActive = Date.now(), clipDue = 0, drawnOn;
+let page = history.state?.page ?? 'today', day = 0, lastActive = Date.now(), clipDue = 0, drawnOn, drawn;
 let queue = Promise.resolve(true), unsaved = false; // unsaved: password terbaru belum tertulis ke penyimpanan
-const filter = { comic: '', note: '' };
+const filter = { comic: '', note: '' }, find = { comic: '', note: '' };
 
 // ---------- alat bantu ----------
 function h(tag, props, ...kids) {
@@ -180,10 +182,10 @@ const FORMS = {
     ['url', 'Situs', { inputMode: 'url' }],
     ['note', 'Keterangan', { area: 2 }]] },
   note: { name: 'catatan', fields: [
-    ['title', 'Judul', { required: true }],
-    ['label', 'Jenis catatan', { hints: true, maxLength: 24, placeholder: 'Pilih atau tulis jenis baru' }],
-    ['body', 'Isi', { area: 10 }],
-    ['pinned', 'Sematkan di atas', { check: true }]] },
+    ['label', 'Jenis catatan', { labels: true }],
+    ['pinned', 'Sematkan', { check: 'pin' }],
+    ['title', 'Judul', { required: true, autofocus: true, placeholder: 'Judul catatan' }],
+    ['body', 'Isi', { area: 7, placeholder: 'Tulis di sini' }]] },
 };
 
 const longDate = d => new Date(`${d}T00:00`).toLocaleDateString('id', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -249,23 +251,36 @@ function dateField({ id, name }, label, value) {
   return h('div', { className: 'field' }, h('label', { htmlFor: id }, label),
     h('div', { className: 'chips', role: 'group', 'aria-label': 'Pilihan cepat tanggal' }, quick), toggle, cal, input);
 }
+const NEW_LABEL = ' '; // jenis selalu dirapikan dulu, jadi tidak ada jenis yang isinya hanya spasi
+// Formulirnya berwarna sama dengan kartu catatannya nanti. Jenis baru memakai warna berikutnya.
+const formTint = label => !label || data.labels.includes(label) ? tint(label) : data.labels.length % 8;
+function labelField(base, label, value) {
+  const fresh = h('input', { name: 'newLabel', autocomplete: 'off', maxLength: 24, required: true, placeholder: 'Nama jenis baru', 'aria-label': 'Nama jenis baru', hidden: true, disabled: true });
+  const known = [...new Set([...data.labels, ...LABEL_HINTS, value])].filter(Boolean);
+  const select = h('select', { ...base, oninput: () => {
+    fresh.hidden = fresh.disabled = select.value !== NEW_LABEL;
+    select.form.dataset.tint = formTint(select.value);
+    if (!fresh.hidden) fresh.focus();
+  } }, h('option', { value: '' }, 'Tanpa jenis'), known.map(l => h('option', { value: l, selected: l === value }, l)), h('option', { value: NEW_LABEL }, 'Buat jenis baru…'));
+  return h('div', { className: 'field' }, h('label', { htmlFor: base.id }, label), select, fresh);
+}
 function field([name, label, opt], value = '') {
-  const id = `f-${name}`, { area, options, secret, hints, check, ...rest } = opt;
+  const id = `f-${name}`, { area, options, secret, labels, check, ...rest } = opt;
   const base = { id, name, autocomplete: 'off', ...rest };
-  if (check) return h('label', { className: 'check' }, h('input', { id, name, type: 'checkbox', checked: !!value }), label);
+  if (check) return h('label', { className: 'check' }, h('input', { id, name, type: 'checkbox', checked: !!value }), icon(check), label);
   if (area) return h('div', { className: 'field' }, h('label', { htmlFor: id }, label), h('textarea', { ...base, rows: area, value }));
   if (options) return h('div', { className: 'field' }, h('label', { htmlFor: id }, label),
     h('select', base, options.map(o => h('option', { selected: o === value }, o))));
+  if (labels) return labelField(base, label, value);
   if (rest.type === 'date') return dateField(base, label, value);
-  const input = h('input', { ...base, ...(secret && { type: 'password', autocomplete: 'new-password' }), value, list: hints && 'labels' });
-  const extra = hints && h('datalist', { id: 'labels' }, [...new Set([...data.labels, ...LABEL_HINTS])].map(l => h('option', { value: l })));
+  const input = h('input', { ...base, ...(secret && { type: 'password', autocomplete: 'new-password' }), value });
   const show = secret && btn('Lihat', () => reveal(input.type === 'password'));
   const reveal = on => { input.type = on ? 'text' : 'password'; show.textContent = on ? 'Tutup' : 'Lihat'; };
   return h('div', { className: 'field' }, h('label', { htmlFor: id }, label),
     secret ? h('div', { className: 'join' }, input, show, btn('Buat acak', () => {
       if (input.value && !confirm('Ganti password di kolom ini dengan yang baru?')) return;
       input.value = randomPassword(); input.form.dirty = true; reveal(true);
-    })) : input, extra);
+    })) : input);
 }
 
 let returnTo;
@@ -303,9 +318,9 @@ dialog.addEventListener('close', () => {
   if (document.activeElement === document.body) focusKey(returnTo); // tombol asalnya sudah digambar ulang
 });
 
-function edit(type, item) {
+function edit(type, item, preset) {
   const { name, fields } = FORMS[type];
-  const source = item ?? { type, status: 'Dibaca', label: filter.note };
+  const source = { ...(item ?? { type, status: 'Dibaca', label: filter.note }), ...preset };
   openDialog(item ? `Ubah ${name}` : `Tambah ${name}`, fields.map(f => field(f, source[f[0]] ?? '')), 'Simpan', values => {
     values.title = values.title.trim();
     if (!values.title) throw new Error('Isi namanya dulu.');
@@ -316,16 +331,31 @@ function edit(type, item) {
       values.anchor = item?.anchor && item.due === values.due ? item.anchor : values.due;
     }
     if ('label' in values) {
-      const label = values.label.trim();
+      const label = (values.newLabel ?? values.label).trim();
+      delete values.newLabel;
+      if (values.label === NEW_LABEL && !label) throw new Error('Isi nama jenis barunya dulu.');
       values.label = data.labels.find(l => l.toLowerCase() === label.toLowerCase()) ?? label;
     }
     for (const k of ['chapter', 'total']) if (k in values) values[k] = values[k] === '' ? null : Number(values[k]);
     if ('url' in values && (values.url = safeUrl(values.url)) === null) throw new Error('Tautan tidak valid. Contoh: contoh.com/halaman');
+    // Yang baru dibuat langsung terlihat: catatan ada di halaman pertama, komik di urutan abjadnya.
+    if (!item && !find[type]) part = type === 'comic' ? Math.floor(of(type).filter(c => (!filter.comic || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE.comic) : 0;
     put(item ?? { type }, values);
   }, {
     secret: type === 'password',
     extra: item && btn('Hapus', () => { dialog.close(); remove(item); }, { className: 'quiet danger' }),
   });
+  const form = dialog.querySelector('form');
+  if (type === 'note') { form.className = 'note-form'; form.dataset.tint = formTint(source.label ?? ''); }
+  if (preset) form.dirty = true;
+}
+// Halaman yang dibagikan dari browser. Komik yang sudah ada diperbarui, bukan digandakan.
+function openShared(shared) {
+  const preset = fromShare(shared);
+  const known = of('comic').find(c => c.title.toLowerCase() === preset.title.toLowerCase());
+  if (known) preset.title = known.title;
+  if (!preset.url) delete preset.url;
+  edit('comic', known, preset);
 }
 
 // ---------- baris ----------
@@ -337,22 +367,82 @@ function opener(type, i, sub) {
 }
 const link = i => safeUrl(i.url ?? '') && h('a', { href: safeUrl(i.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Buka ${i.title}` }, 'Buka');
 
-function finish(i, done) {
-  if (!done || !i.repeat) return put(i, { done: done ? Date.now() : 0 });
+const setStill = () => document.documentElement.toggleAttribute('data-still', !!localStorage.getItem(STILL));
+function cheer() {
+  if (!localStorage.getItem(STILL)) view.querySelector('header')?.classList.add('cheer');
+}
+// Datanya langsung tersimpan. Hanya gambar ulangnya yang menunggu centang selesai bergerak, jadi baris tidak melompat di bawah jari.
+let tickTimer, waiting = false;
+function ticked(li, save, last) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  waiting = !calm;
+  try { save(); } finally { waiting = false; }
+  if (calm) return last && cheer();
+  const title = li.querySelector('.title');
+  title.replaceChildren(h('span', null, title.textContent));
+  li.classList.add('ticked');
+  clearTimeout(tickTimer);
+  tickTimer = setTimeout(() => { if (li.isConnected) { render(); if (last) cheer(); } }, 650);
+}
+function finish(i, done, li) {
+  const last = done && i.due && i.due <= today() && !of('task').some(t => t.id !== i.id && !t.done && t.due && t.due <= today());
+  if (!done || !i.repeat) {
+    if (!done) return put(i, { done: 0 });
+    ticked(li, () => put(i, { done: Date.now() }), last);
+    if (last) { toast('Semua tugas hari ini selesai.', 'Urungkan', () => put(i)); }
+    return;
+  }
   const due = nextDue(i, today());
-  put(i, { due });
+  ticked(li, () => put(i, { due }), last);
   toast(`"${i.title}" selesai. Berikutnya ${niceDate(due)}.`, 'Urungkan', () => put(i));
 }
 
 function read(i) {
   const next = nextChapter(i);
   put(i, next);
+  if (next.status === 'Tamat') cheer();
   toast(`${i.title}: chapter ${next.chapter}${next.status === 'Tamat' ? ', tamat' : ''}.`, 'Urungkan', () => put(i));
+}
+
+// Tahan (jari atau mouse), klik kanan, atau tombol menu di keyboard.
+function onHold(el, open) {
+  let timer, x, y;
+  const stop = () => clearTimeout(timer);
+  // Menu muncul di bawah jari: tanpa ini, mengangkat jari langsung menekan tombol di bawahnya, misalnya Hapus.
+  const swallow = e => { if (e.detail) { e.preventDefault(); e.stopPropagation(); } }; // detail 0: dari keyboard
+  const start = () => {
+    if (dialog.open || !el.isConnected) return;
+    addEventListener('click', swallow, true);
+    addEventListener('pointerdown', () => removeEventListener('click', swallow, true), { capture: true, once: true });
+    open();
+  };
+  el.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    [x, y] = [e.clientX, e.clientY];
+    stop();
+    timer = setTimeout(() => { navigator.vibrate?.(15); start(); }, 500);
+  });
+  el.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  for (const e of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(e, stop);
+  el.addEventListener('contextmenu', e => { e.preventDefault(); stop(); start(); });
+}
+function noteMenu(note) {
+  const now = () => data.items.find(i => i.id === note.id) ?? note; // bisa berubah dari tab lain selagi menu terbuka
+  const { pinned } = now();
+  const act = run => () => { dialog.close(); run(now()); };
+  returnTo = `o${note.id}`;
+  const entry = (name, text, run, props) => { const b = btn('', act(run), props); b.append(icon(name), text); return b; };
+  dialog.replaceChildren(h('div', { className: 'menu' }, h('h2', { id: 'dialog-title' }, note.title),
+    entry(pinned ? 'unpin' : 'pin', pinned ? 'Lepas sematan' : 'Sematkan', i => { put(i, { pinned: !pinned }); toast(pinned ? 'Sematan dilepas.' : 'Catatan disematkan di atas.'); }),
+    h('hr'),
+    entry('trash', 'Hapus', remove, { className: 'danger' }),
+    btn('Batal', () => dialog.close(), { className: 'quiet' })));
+  dialog.showModal();
 }
 
 const rows = {
   task: i => h('li', { className: i.done ? 'row done' : 'row' },
-    h('label', { className: 'tick' }, h('input', { type: 'checkbox', checked: !!i.done, 'aria-label': `Selesai: ${i.title}`, 'data-k': `c${i.id}`, onchange: e => finish(i, e.target.checked) })),
+    h('label', { className: 'tick' }, h('input', { type: 'checkbox', checked: !!i.done, 'aria-label': `Selesai: ${i.title}`, 'data-k': `c${i.id}`, onchange: e => finish(i, e.target.checked, e.target.closest('li')) })),
     opener('task', i, [i.repeat, i.note].filter(Boolean).join('. ')),
     i.due && (search.value.trim() || i.due !== today(page === 'today' ? day : 0)) && h('span', { className: !i.done && i.due < today() ? 'when late' : 'when' }, i.due === today() ? 'Hari ini' : page === 'today' && !i.done && i.due < today() ? `Terlambat ${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari` : niceDate(i.due))),
   comic: i => h('li', { className: 'row' },
@@ -367,6 +457,7 @@ const rows = {
   note: i => {
     const b = opener('note', i, i.body);
     b.classList.add('note');
+    onHold(b, () => noteMenu(i));
     b.dataset.tint = tint(i.label);
     if (i.label) b.prepend(h('span', { className: 'tag' }, i.label));
     if (i.pinned) b.append(h('span', { className: 'pin', role: 'img', 'aria-label': 'Disematkan' }, icon('pin')));
@@ -377,9 +468,63 @@ const tint = label => label ? data.labels.indexOf(label) % 8 : 'none';
 const list = (type, items) => h('ul', { className: type === 'note' ? 'notes' : 'list' }, items.map(rows[type]));
 const group = (title, type, items) => items.length ? h('section', null, h('h2', null, title), list(type, items)) : null;
 const empty = text => h('p', { className: 'empty' }, text);
-const head = (title, type) => h('header', null, h('h1', null, title), type && h('button', { type: 'button', className: 'main add', 'data-k': 'add', onclick: () => edit(type) }, icon('plus'), h('span', null, `Tambah ${FORMS[type].name}`)));
-const chips = (type, names) => h('div', { className: 'chips', role: 'group', 'aria-label': 'Saring' }, ['', ...names].map(n =>
-  btn(n || 'Semua', () => { filter[type] = n; render(); }, { 'aria-pressed': String(filter[type] === n), 'data-k': `f${n}`, 'data-tint': type === 'note' && n ? tint(n) : null })));
+const head = (title, type) => h('header', { 'data-type': type ?? '' }, sky(), h('h1', null, title), type && h('button', { type: 'button', className: 'main add', 'data-k': 'add', onclick: () => edit(type) }, icon('plus'), h('span', null, `Tambah ${FORMS[type].name}`)));
+const chips = (type, names) => slide(h('div', { className: 'chips slide', role: 'group', 'aria-label': 'Saring', 'data-type': type }, ['', ...names].map(n =>
+  btn(n || 'Semua', () => { filter[type] = n; part = 0; render(); }, { 'aria-pressed': String(filter[type] === n), 'data-k': `f${n}`, 'data-tint': type === 'note' && n ? tint(n) : null }))));
+// Jari sudah bisa menggeser sendiri, mouse belum.
+function slide(bar) {
+  let from, moved;
+  bar.addEventListener('pointerdown', e => { moved = false; from = e.pointerType === 'mouse' && e.button === 0 ? e.clientX + bar.scrollLeft : null; });
+  bar.addEventListener('pointermove', e => {
+    if (from == null || !e.buttons) return;
+    if (Math.abs(from - e.clientX - bar.scrollLeft) > 4) moved = true;
+    if (moved) bar.scrollLeft = from - e.clientX;
+  });
+  bar.addEventListener('click', e => { if (moved) { e.stopPropagation(); moved = false; } }, true); // menggeser bukan menekan
+  return bar;
+}
+function placeSlide(left) {
+  const bar = view.querySelector('.slide');
+  if (!bar) return;
+  bar.scrollLeft = left;
+  const a = bar.getBoundingClientRect(), b = bar.querySelector('[aria-pressed=true]').getBoundingClientRect();
+  if (b.right > a.right - 48) bar.scrollLeft += b.right - a.right + 48;
+  if (b.left < a.left + 48) bar.scrollLeft -= a.left + 48 - b.left;
+}
+const PER_PAGE = { note: 6, comic: 10 };
+let part = 0; // halaman yang terbuka di Catatan atau Komik, mulai dari 0
+// Paling banyak lima angka supaya muat di HP: 1 2 3 … 9
+function pager(type, last, go) {
+  const n = part;
+  const shown = last < 5 ? Array.from({ length: last + 1 }, (_, i) => i) : n < 3 ? [0, 1, 2, null, last] : n > last - 3 ? [0, null, last - 2, last - 1, last] : [0, null, n, null, last];
+  return h('div', { className: 'pager', role: 'navigation', 'aria-label': `Halaman ${FORMS[type].name}` },
+    h('button', { type: 'button', 'aria-label': 'Halaman sebelumnya', 'data-k': 'prev', disabled: n === 0, onclick: () => go(n - 1, 'prev') }, icon('back')),
+    shown.map(i => i === null ? h('span', { 'aria-hidden': 'true' }, '…')
+      : btn(String(i + 1), () => go(i, `p${i}`), { 'aria-label': `Halaman ${i + 1}`, 'aria-current': i === n ? 'page' : null, 'data-k': `p${i}` })),
+    h('button', { type: 'button', 'aria-label': 'Halaman berikutnya', 'data-k': 'next', disabled: n === last, onclick: () => go(n + 1, 'next') }, icon('next')));
+}
+const matches = q => i => [i.title, i.user, i.note, i.body, i.label, i.url].some(t => t?.toLowerCase().includes(q));
+// Hanya hasilnya yang digambar ulang saat mengetik, supaya keyboard HP tidak terputus.
+function finder(type, items, none) {
+  const out = h('div');
+  const input = h('input', { type: 'search', value: find[type], placeholder: `Cari ${FORMS[type].name}`, 'aria-label': `Cari ${FORMS[type].name}`, autocomplete: 'off', 'data-k': 'find', oninput: () => { find[type] = input.value; part = 0; fill(); } });
+  const fill = () => {
+    const q = input.value.trim().toLowerCase(), hits = q ? items.filter(matches(q)) : items;
+    const size = PER_PAGE[type], last = Math.max(0, Math.ceil(hits.length / size) - 1);
+    part = Math.min(part, last);
+    const go = (to, key) => {
+      const side = Math.sign(to - part);
+      part = to;
+      fill();
+      focusKey(key);
+      if (out.getBoundingClientRect().top < 0) view.querySelector('.find').scrollIntoView();
+      move(out.firstElementChild, { opacity: 0, transform: `translateX(${side * 28}px)` }, 280);
+    };
+    out.replaceChildren(...hits.length ? [list(type, hits.slice(part * size, (part + 1) * size)), last ? pager(type, last, go) : ''] : [empty(items.length ? `Tidak ada ${FORMS[type].name} yang cocok${filter[type] ? ` di ${filter[type]}` : ''}. Coba kata lain.` : none)]);
+  };
+  fill();
+  return [h('div', { className: 'find' }, icon('search'), input), out];
+}
 
 function quickAdd(due) {
   const input = h('input', { name: 'title', placeholder: due ? `Tambah tugas untuk ${due === today() ? 'hari ini' : niceDate(due)}` : 'Tugas baru tanpa tanggal', 'aria-label': 'Tugas baru', autocomplete: 'off', 'data-k': 'quick' });
@@ -390,6 +535,51 @@ function quickAdd(due) {
   } }, input, h('button', null, 'Tambah'));
 }
 
+function move(el, from, duration, options) {
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([from, { opacity: 1, transform: 'none' }], { duration, easing: 'cubic-bezier(.2, .8, .2, 1)', ...options });
+}
+const places = () => new Map([...view.querySelectorAll('li > .open')].map(b => [b.dataset.k, b.parentElement.getBoundingClientRect()]));
+// Baris yang bergeser meluncur ke tempat barunya, baris baru muncul perlahan.
+function settle(before) {
+  for (const [k, now] of places()) {
+    const old = before.get(k), li = view.querySelector(`li > [data-k="${CSS.escape(k)}"]`).parentElement;
+    if (now.top > innerHeight || now.bottom < 0) continue;
+    if (!old) move(li, { opacity: 0 }, 240);
+    else if (old.top !== now.top || old.left !== now.left) move(li, { transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)` }, 240);
+  }
+}
+
+// Laci hari bergeser ke hari yang dipilih, lalu isinya menyusul dari arah yang sama.
+function pickDay(n) {
+  const x = () => view.querySelector('.week [aria-pressed=true]').getBoundingClientRect().left;
+  const before = x(), side = Math.sign(n - day);
+  day = n;
+  render();
+  if (!side) return;
+  move(view.querySelector('.week [aria-pressed=true]'), { transform: `translateX(${before - x()}px)` }, 320, { pseudoElement: '::before' });
+  move(view.querySelector('h1'), { opacity: 0 }, 320);
+  // Hanya daftar hari itu: kolom isian dan "Lanjut baca" tidak berubah, jadi tetap diam.
+  move(view.querySelector('.join + *'), { opacity: 0, transform: `translateX(${side * 28}px)` }, 320);
+}
+
+// Bintang mengikuti jam, bukan umur elemennya: halaman yang digambar ulang tidak mengulang geraknya dari awal.
+function sky() {
+  const el = h('div', { className: 'sky', 'aria-hidden': 'true' }, h('i'));
+  el.style.setProperty('--since', `${-Math.round(performance.now())}ms`);
+  return el;
+}
+
+// Pengingat backup: mengambang di Hari ini. Setelah ditutup, baru muncul lagi 14 hari kemudian.
+const remindText = h('span');
+const remind = h('div', { id: 'remind', role: 'status', hidden: true }, remindText, btn('Simpan backup', () => backup()),
+  h('button', { type: 'button', className: 'quiet', 'aria-label': 'Tutup pengingat backup', onclick: () => { localStorage.setItem(LATER, String(Date.now())); showRemind(); } }, icon('close')));
+document.body.append(remind);
+function showRemind() {
+  const old = at => Date.now() - at > 14 * DAY;
+  remindText.textContent = data.lastBackup ? 'Backup sudah lebih dari 14 hari.' : 'Data belum dibackup.';
+  remind.hidden = !(page === 'today' && !search.value.trim() && data.items.length && old(data.lastBackup) && old(Number(localStorage.getItem(LATER))));
+}
+
 // ---------- halaman ----------
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || a.updated - b.updated;
 const recent = (a, b) => b.updated - a.updated;
@@ -398,19 +588,17 @@ const pages = {
     const now = today(), shown = today(day), tasks = of('task').filter(t => t.due);
     const on = date => t => t.due === date || (date === now && !t.done && t.due < now); // yang terlambat ikut hari ini
     const due = tasks.filter(on(shown)).sort((a, b) => !!a.done - !!b.done || byDue(a, b));
-    const stale = data.items.length && Date.now() - data.lastBackup > 14 * DAY;
     return [
       head(new Date(`${shown}T00:00`).toLocaleDateString('id', { weekday: 'long', day: 'numeric', month: 'long' })),
       h('div', { className: 'week', role: 'group', 'aria-label': 'Tujuh hari ke depan' }, Array.from({ length: 7 }, (_, n) => {
         const date = today(n), count = tasks.filter(t => !t.done).filter(on(date)).length;
-        return h('button', { type: 'button', 'aria-pressed': String(n === day), 'aria-label': `${longDate(date)}, ${count} tugas`, 'data-k': `d${n}`, onclick: () => { day = n; render(); } },
+        return h('button', { type: 'button', 'aria-pressed': String(n === day), 'aria-label': `${longDate(date)}, ${count} tugas`, 'data-k': `d${n}`, onclick: () => pickDay(n) },
           h('span', null, new Date(`${date}T00:00`).toLocaleDateString('id', { weekday: 'short' })), h('b', null, String(Number(date.slice(8)))),
           h('span', { className: count ? 'count' : '' }, count ? String(count) : ''));
       })),
       quickAdd(shown),
       due.length ? list('task', due) : empty(day ? 'Belum ada tugas di tanggal ini.' : 'Tidak ada tugas untuk hari ini.'),
       group('Lanjut baca', 'comic', of('comic').filter(c => c.status === 'Dibaca').sort(recent).slice(0, 5)),
-      stale && h('p', { className: 'notice' }, data.lastBackup ? 'Backup terakhir sudah lebih dari 14 hari.' : 'Data ini hanya ada di perangkat ini.', btn('Simpan backup', backup)),
     ];
   } },
   task: { name: 'Tugas', icon: 'task', draw() {
@@ -428,8 +616,9 @@ const pages = {
   } },
   comic: { name: 'Komik', icon: 'comic', draw() {
     const all = of('comic').sort(byName), shown = all.filter(c => !filter.comic || c.status === filter.comic);
-    return [head('Komik', 'comic'), all.length ? chips('comic', STATUS) : null,
-      shown.length ? list('comic', shown) : empty(all.length ? `Belum ada komik berstatus ${filter.comic}.` : 'Tambahkan komik yang sedang dibaca. Tombol +1 mencatat chapter berikutnya.')];
+    if (!all.length) return [head('Komik', 'comic'), empty('Tambahkan komik yang sedang dibaca. Tombol +1 mencatat chapter berikutnya.')];
+    const [input, out] = finder('comic', shown, `Belum ada komik berstatus ${filter.comic}.`);
+    return [head('Komik', 'comic'), input, chips('comic', STATUS), out];
   } },
   password: { name: 'Password', icon: 'password', draw() {
     const all = of('password').sort(byName);
@@ -440,8 +629,9 @@ const pages = {
     const all = of('note').sort((a, b) => !!b.pinned - !!a.pinned || recent(a, b)), used = data.labels.filter(l => all.some(n => n.label === l));
     if (!used.includes(filter.note)) filter.note = '';
     const shown = all.filter(n => !filter.note || n.label === filter.note);
-    return [head('Catatan', 'note'), used.length ? chips('note', used) : null,
-      shown.length ? list('note', shown) : empty('Tulis catatan pertama. Beri jenis, misalnya Ide atau Resep, supaya warnanya berbeda.')];
+    if (!all.length) return [head('Catatan', 'note'), empty('Tulis catatan pertama. Beri jenis, misalnya Ide atau Resep, supaya warnanya berbeda.')];
+    const [input, out] = finder('note', shown);
+    return [head('Catatan', 'note'), input, used.length ? chips('note', used) : null, out];
   } },
   settings: { name: 'Pengaturan', draw: () => [
     head('Pengaturan'),
@@ -452,32 +642,50 @@ const pages = {
     h('section', { className: 'setting' }, h('h2', null, 'Master password'),
       h('p', null, 'Hanya bagian Password yang dikunci dan dienkripsi. Bagian itu terkunci sendiri setelah 5 menit tanpa aktivitas. Master password yang lupa tidak bisa dipulihkan.'),
       lock ? btn('Ganti master password', changePassword) : btn('Buka bagian Password', () => go('password'))),
+    h('section', { className: 'setting' }, h('h2', null, 'Tampilan'),
+      h('p', null, 'Warna terang atau gelap mengikuti pengaturan perangkat.'),
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
+        onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); } }), 'Rubah dan bintang bergerak'),
+      h('p', null, 'Di Hari ini rubah menunggang roket, lalu melompat saat semua tugas selesai.')),
   ] },
 };
 let doneOpen = false;
 
 function results(q) {
-  const hit = i => [i.title, i.user, i.note, i.body, i.label, i.url].some(t => t?.toLowerCase().includes(q));
-  const found = SECTIONS.map(t => group(pages[t].name, t, of(t).filter(hit).sort(byName)));
+  const found = SECTIONS.map(t => group(pages[t].name, t, of(t).filter(matches(q)).sort(byName)));
   return [head('Hasil pencarian'), !lock && localStorage.getItem(STORE) && h('p', { className: 'hint' }, 'Bagian Password terkunci, jadi isinya tidak ikut dicari.'), ...(found.some(Boolean) ? found : [empty('Tidak ada yang cocok. Coba kata lain.')])];
 }
 const focusKey = key => [...view.querySelectorAll('[data-k]')].find(e => e.dataset.k === key)?.focus();
 function render() {
+  if (waiting) return;
   drawnOn = today();
   $('lock').hidden = !lock;
   const key = view.contains(document.activeElement) && document.activeElement.dataset.k;
-  const typed = view.querySelector('[data-k=quick]')?.value;
-  const q = search.value.trim().toLowerCase();
+  const typed = view.querySelector('[data-k=quick]')?.value, bar = view.querySelector('.slide');
+  const barType = bar?.dataset.type, left = bar?.scrollLeft;
+  const q = search.value.trim().toLowerCase(), before = !q && drawn === page && places();
+  drawn = q ? null : page;
   view.replaceChildren(...(q ? results(q) : pages[page].draw()).filter(Boolean));
   const quick = view.querySelector('[data-k=quick]');
   if (quick && typed) quick.value = typed;
   if (key) focusKey(key);
+  placeSlide(view.querySelector('.slide')?.dataset.type === barType ? left : 0);
+  if (before) settle(before);
+  showRemind();
   for (const b of document.querySelectorAll('[data-page]')) {
     if (!q && b.dataset.page === page) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   }
 }
-function show(name) { page = name; day = 0; search.value = ''; render(); scrollTo(0, 0); }
+// Isi masuk dari arah menunya: ke samping di HP, ke atas atau bawah di PC. Kepala halaman diam karena memuat tombol + yang melayang.
+function show(name) {
+  const order = [...document.querySelectorAll('nav [data-page]')].map(b => b.dataset.page).concat('settings');
+  const side = Math.sign(order.indexOf(name) - order.indexOf(page)), axis = matchMedia('(max-width: 720px)').matches ? 'X' : 'Y';
+  page = name; day = part = 0; search.value = find.comic = find.note = '';
+  render();
+  scrollTo(0, 0);
+  if (side) for (const el of view.querySelectorAll(':scope > :not(header)')) move(el, { opacity: 0, transform: `translate${axis}(${side * 28}px)` }, 280);
+}
 function go(name) {
   if (name !== page) history.pushState({ page: name }, '');
   show(name);
@@ -585,5 +793,13 @@ $('lock').onclick = lockVault;
 search.oninput = render;
 
 navigator.storage?.persist?.(); // minta browser tidak membuang data saat penyimpanan penuh
-render();
+setStill();
+if (location.hash.startsWith('#bagikan?')) {
+  const shared = Object.fromEntries(new URLSearchParams(location.hash.slice(9)));
+  page = 'comic';
+  history.replaceState({ page }, '', location.pathname); // muat ulang tidak membuka formulirnya lagi
+  render();
+  openShared(shared);
+} else render();
+for (const pose of ['tugas', 'catatan', 'komik']) new Image().src = `rubah-${pose}.svg`; // siap sebelum halamannya dibuka
 navigator.serviceWorker?.register('sw.js').catch(console.error);
