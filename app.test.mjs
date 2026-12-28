@@ -844,6 +844,24 @@ e2e('bintang di kepala halaman bergerak terus, dan diam jika dimatikan atau anim
   assert.equal(await drift(), null);
 });
 
+e2e('Tugas: dicari di tempat, termasuk yang sudah selesai, dan hanya satu tombol tambah', async t => {
+  const { tab, run } = await laci(t);
+  await run(() => T.click('Tugas'));
+  await run(() => T.sees('Belum ada tugas.'));
+  await run(() => { localStorage['laci-open'] = JSON.stringify({ items: [['Beli beras', 0], ['Bayar listrik', 0], ['Beli telur', 5]].map(([title, done], i) => ({ id: 't' + i, type: 'task', title, note: i === 1 ? 'token' : '', due: '', done, updated: i + 1 })), deleted: {}, labels: [], lastBackup: Date.now() }); });
+  await tab.open();
+  await run(() => T.click('Tugas'));
+  const type = value => run(value => { const i = document.querySelector('[data-k=find]'); i.focus(); i.value = value; i.dispatchEvent(new Event('input', { bubbles: true })); return { kept: document.activeElement === i, titles: [...document.querySelectorAll('#view .title')].filter(e => e.checkVisibility()).map(e => e.textContent) }; }, value);
+  assert.equal(await run(() => [...document.querySelectorAll('#view button')].filter(b => /tambah/i.test(b.textContent)).length), 1);
+  assert.deepEqual(await type('BELI'), { kept: true, titles: ['Beli beras', 'Beli telur'] });
+  assert.deepEqual((await type('token')).titles, ['Bayar listrik']);
+  await type('tidak ada'); await run(() => T.sees('Tidak ada tugas yang cocok. Coba kata lain.'));
+  // Tugas baru langsung terlihat walau pencarian tadi tidak cocok dengannya.
+  await run(async () => { await T.click('Tambah tugas'); await T.fill({ title: 'Cuci motor' }); await T.click('Simpan'); await T.closed(); });
+  assert.deepEqual((await run(() => [...document.querySelectorAll('#view .title')].filter(e => e.checkVisibility()).map(e => e.textContent))).sort(), ['Bayar listrik', 'Beli beras', 'Cuci motor']);
+  assert.deepEqual(tab.errors, []);
+});
+
 e2e('jenis catatan: dipilih dari dropdown, dan jenis baru dibuat di dalamnya', async t => {
   const { tab, run } = await laci(t);
   const r = await run(async () => {

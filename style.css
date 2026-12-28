@@ -47,6 +47,7 @@ button.danger { color: var(--late); }
 input:not([type=checkbox]), select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); }
 textarea { resize: vertical; }
 .find { position: relative; }
+.found { display: grid; gap: inherit; grid-template-columns: minmax(0, 1fr); }
 .find svg { position: absolute; left: 12px; top: 11px; color: var(--hint); pointer-events: none; }
 .find input[type=search] { padding-left: 42px; }
 ::placeholder { color: var(--hint); opacity: 1; }
@@ -125,7 +126,7 @@ ul { list-style: none; padding: 0; }
 [type=checkbox]:checked { border-color: var(--cobalt); background: var(--cobalt); }
 [type=checkbox]:checked::before { content: ""; width: 14px; height: 14px; background: var(--sheet); clip-path: polygon(12% 46%, 0 60%, 38% 95%, 100% 20%, 87% 8%, 36% 69%); }
 /* Halaman daftar. */
-.pager { display: flex; justify-content: center; align-items: center; gap: 4px; margin-top: 20px; }
+.pager { display: flex; justify-content: center; align-items: center; gap: 4px; }
 .pager button, .pager span { flex: none; display: grid; place-items: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 8px; }
 .pager button { background: var(--button); color: var(--ink); font-size: 1rem; }
 .pager button[aria-current] { background: var(--cobalt); color: var(--sheet); }

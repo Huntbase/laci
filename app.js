@@ -19,7 +19,7 @@ let data = JSON.parse(localStorage.getItem(OPEN)) ?? emptyData();
 let vault, lock, gateForm; // vault dan lock hanya terisi saat bagian Password terbuka
 let page = history.state?.page ?? 'today', day = 0, lastActive = Date.now(), clipDue = 0, drawnOn, drawn;
 let queue = Promise.resolve(true), unsaved = false; // unsaved: password terbaru belum tertulis ke penyimpanan
-const filter = { comic: '', note: '' }, find = { comic: '', note: '' };
+const filter = { comic: '', note: '' }, find = { task: '', comic: '', note: '' };
 
 // ---------- alat bantu ----------
 function h(tag, props, ...kids) {
@@ -339,7 +339,8 @@ function edit(type, item, preset) {
     for (const k of ['chapter', 'total']) if (k in values) values[k] = values[k] === '' ? null : Number(values[k]);
     if ('url' in values && (values.url = safeUrl(values.url)) === null) throw new Error('Tautan tidak valid. Contoh: contoh.com/halaman');
     // Yang baru dibuat langsung terlihat: catatan ada di halaman pertama, komik di urutan abjadnya.
-    if (!item && !find[type]) part = type === 'comic' ? Math.floor(of(type).filter(c => (!filter.comic || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE.comic) : 0;
+    if (!item && type in find) find[type] = '';
+    if (!item) part = type === 'comic' ? Math.floor(of(type).filter(c => (!filter.comic || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE.comic) : 0;
     put(item ?? { type }, values);
   }, {
     secret: type === 'password',
@@ -505,11 +506,12 @@ function pager(type, last, go) {
 }
 const matches = q => i => [i.title, i.user, i.note, i.body, i.label, i.url].some(t => t?.toLowerCase().includes(q));
 // Hanya hasilnya yang digambar ulang saat mengetik, supaya keyboard HP tidak terputus.
-function finder(type, items, none) {
-  const out = h('div');
+function finder(type, items, none, draw) {
+  const out = h('div', { className: 'found' });
   const input = h('input', { type: 'search', value: find[type], placeholder: `Cari ${FORMS[type].name}`, 'aria-label': `Cari ${FORMS[type].name}`, autocomplete: 'off', 'data-k': 'find', oninput: () => { find[type] = input.value; part = 0; fill(); } });
   const fill = () => {
     const q = input.value.trim().toLowerCase(), hits = q ? items.filter(matches(q)) : items;
+    if (draw && hits.length) return out.replaceChildren(...draw(hits, q).filter(Boolean));
     const size = PER_PAGE[type], last = Math.max(0, Math.ceil(hits.length / size) - 1);
     part = Math.min(part, last);
     const go = (to, key) => {
@@ -527,7 +529,7 @@ function finder(type, items, none) {
 }
 
 function quickAdd(due) {
-  const input = h('input', { name: 'title', placeholder: due ? `Tambah tugas untuk ${due === today() ? 'hari ini' : niceDate(due)}` : 'Tugas baru tanpa tanggal', 'aria-label': 'Tugas baru', autocomplete: 'off', 'data-k': 'quick' });
+  const input = h('input', { name: 'title', placeholder: `Tambah tugas untuk ${due === today() ? 'hari ini' : niceDate(due)}`, 'aria-label': 'Tugas baru', autocomplete: 'off', 'data-k': 'quick' });
   return h('form', { className: 'join', onsubmit: e => {
     e.preventDefault();
     const title = input.value.trim();
@@ -602,17 +604,20 @@ const pages = {
     ];
   } },
   task: { name: 'Tugas', icon: 'task', draw() {
-    const now = today(), all = of('task').sort(byDue), open = all.filter(t => !t.done);
-    const done = all.filter(t => t.done).sort((a, b) => b.done - a.done);
-    return [
-      head('Tugas', 'task'), quickAdd(''),
-      !open.length && empty('Semua tugas sudah beres.'),
-      group('Terlambat', 'task', open.filter(t => t.due && t.due < now)),
-      group('Hari ini', 'task', open.filter(t => t.due === now)),
-      group('Nanti', 'task', open.filter(t => t.due > now)),
-      group('Tanpa tanggal', 'task', open.filter(t => !t.due)),
-      done.length ? h('details', { open: doneOpen, ontoggle: e => { doneOpen = e.target.open; } }, h('summary', null, `Selesai (${done.length})`), list('task', done)) : null,
-    ];
+    const now = today(), all = of('task').sort(byDue);
+    if (!all.length) return [head('Tugas', 'task'), empty('Belum ada tugas. Tambahkan yang pertama.')];
+    return [head('Tugas', 'task'), ...finder('task', all, '', (hits, q) => {
+      const open = hits.filter(t => !t.done), done = hits.filter(t => t.done).sort((a, b) => b.done - a.done);
+      return [
+        !open.length && !q && empty('Semua tugas sudah beres.'),
+        group('Terlambat', 'task', open.filter(t => t.due && t.due < now)),
+        group('Hari ini', 'task', open.filter(t => t.due === now)),
+        group('Nanti', 'task', open.filter(t => t.due > now)),
+        group('Tanpa tanggal', 'task', open.filter(t => !t.due)),
+        q ? group('Selesai', 'task', done) // yang dicari tidak disembunyikan di lipatan
+          : done.length ? h('details', { open: doneOpen, ontoggle: e => { doneOpen = e.target.open; } }, h('summary', null, `Selesai (${done.length})`), list('task', done)) : null,
+      ];
+    })];
   } },
   comic: { name: 'Komik', icon: 'comic', draw() {
     const all = of('comic').sort(byName), shown = all.filter(c => !filter.comic || c.status === filter.comic);
@@ -681,7 +686,7 @@ function render() {
 function show(name) {
   const order = [...document.querySelectorAll('nav [data-page]')].map(b => b.dataset.page).concat('settings');
   const side = Math.sign(order.indexOf(name) - order.indexOf(page)), axis = matchMedia('(max-width: 720px)').matches ? 'X' : 'Y';
-  page = name; day = part = 0; search.value = find.comic = find.note = '';
+  page = name; day = part = 0; search.value = find.task = find.comic = find.note = '';
   render();
   scrollTo(0, 0);
   if (side) for (const el of view.querySelectorAll(':scope > :not(header)')) move(el, { opacity: 0, transform: `translate${axis}(${side * 28}px)` }, 280);
