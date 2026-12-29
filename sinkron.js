@@ -1,0 +1,28 @@
+// Bicara dengan Supabase. Isi yang lewat sini selalu sudah terenkripsi.
+// Kedua nilai ini memang boleh terlihat umum: yang menjaga data adalah login dan aturan di supabase/laci.sql.
+const URL_ = 'https://zhdsqboauisqwmptmtsz.supabase.co', KEY = 'sb_publishable_D2VXwLZ_HrvAh2P1vtczkw_63Ld4N9g';
+export const available = !!URL_;
+
+async function call(path, { token, ...options }, body) {
+  const r = await fetch(`${URL_}${path}`, {
+    ...options, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(15_000),
+    headers: { apikey: KEY, 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }), ...options.headers },
+  });
+  if (!r.ok) throw Object.assign(new Error(`Server menolak permintaan (${r.status}).`), { status: r.status });
+  const text = await r.text(); // create dan logout tidak mengembalikan isi
+  return text ? JSON.parse(text) : null;
+}
+const session = r => ({ access: r.access_token, refresh: r.refresh_token, expires: Date.now() + r.expires_in * 1000 });
+export async function login(email, password) {
+  try { return session(await call('/auth/v1/token?grant_type=password', { method: 'POST' }, { email, password })); }
+  catch (e) { throw e.status === 400 ? new Error('Email atau kata sandi akun salah.') : e; }
+}
+export const refresh = async token => session(await call('/auth/v1/token?grant_type=refresh_token', { method: 'POST' }, { refresh_token: token }));
+export const logout = token => call('/auth/v1/logout?scope=local', { method: 'POST', token });
+
+const ROW = '/rest/v1/laci';
+export const version = async token => (await call(`${ROW}?select=version`, { token }))[0]?.version;
+export const row = async token => (await call(`${ROW}?select=version,open,vault,keys`, { token }))[0];
+export const create = (token, values) => call(ROW, { method: 'POST', token, headers: { prefer: 'return=minimal' } }, values);
+// Hanya berhasil jika tidak ada perangkat lain yang lebih dulu menulis.
+export const update = async (token, version, values) => (await call(`${ROW}?version=eq.${version}&select=version`, { method: 'PATCH', token, headers: { prefer: 'return=representation' } }, { ...values, version: version + 1 })).length === 1;

@@ -108,15 +108,38 @@ async function serve(t) {
   const server = createServer((req, res) => {
     state.log.push(`${req.method} ${req.url}`);
     if (state.mode === 'hang') return;
+    if (/^\/(auth|rest)\//.test(req.url)) return cloud(state, req, res);
     const path = new URL(req.url, 'http://x').pathname, name = path.endsWith('/') ? 'index.html' : basename(path), file = join(import.meta.dirname, name);
     if (state.mode === 'error' || !existsSync(file)) return res.writeHead(state.mode === 'error' ? 503 : 404).end('galat');
-    res.writeHead(200, { 'content-type': TYPES[extname(name)] ?? 'text/plain' }).end(readFileSync(file));
+    res.writeHead(200, { 'content-type': TYPES[extname(name)] ?? 'text/plain' }).end(state.account && ['sinkron.js', 'index.html'].includes(name)
+      ? readFileSync(file, 'utf8').replace(/URL_ = '[^']*'/, `URL_ = '${state.url.slice(0, -1)}'`).replace(/ connect-src [^;"]+;/, '').replace("img-src 'self'", "connect-src 'self'; img-src 'self'") : readFileSync(file));
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   state.url = `http://localhost:${server.address().port}/`;
   state.stop = () => { server.close(); server.closeAllConnections(); };
   t.after(state.stop);
   return state;
+}
+// Meniru Supabase: login, sesi yang berakhir, dan baris yang hanya bisa ditulis jika nomor versinya cocok.
+async function cloud(state, req, res) {
+  let text = ''; for await (const part of req) text += part;
+  const url = new URL(req.url, 'http://x'), body = text && JSON.parse(text), send = (code, value) => res.writeHead(code, { 'content-type': 'application/json' }).end(value === undefined ? '' : JSON.stringify(value));
+  state.sent = (state.sent ?? '') + text;
+  if (state.mode === 'down') return send(503, {});
+  if (url.pathname === '/auth/v1/token') {
+    const refresh = url.searchParams.get('grant_type') === 'refresh_token';
+    if (refresh ? state.expired || body.refresh_token !== state.token : body.password !== state.account) return send(400, {});
+    state.token = `sesi-${Math.random()}`;
+    return send(200, { access_token: 'akses', refresh_token: state.token, expires_in: state.short ? 1 : 3600 });
+  }
+  if (url.pathname === '/auth/v1/logout') return send(204);
+  if (req.headers.authorization !== 'Bearer akses') return send(401, {});
+  if (req.method === 'GET') return send(200, state.row ? [state.row] : []);
+  if (req.method === 'POST') { state.row = body; return send(201); }
+  if (state.race) { state.race = false; state.row = { ...state.row, version: state.row.version + 1 }; }
+  if (url.searchParams.get('version') !== `eq.${state.row.version}`) return send(200, []);
+  state.row = { ...state.row, ...body };
+  send(200, [{ version: state.row.version }]);
 }
 async function device(t, site) {
   const { browserContextId } = await send('Target.createBrowserContext');
@@ -234,7 +257,7 @@ e2e('HP: satu kolom cari di setiap bagian, tidak menutupi Pengaturan, dan tombol
     }, page);
     assert.deepEqual(r, { fields: 1, top: 16, clear: true }, page);
   }
-  const shown = y => run(async y => { scrollTo(0, y); await new Promise(r => setTimeout(r, 100)); const add = document.querySelector('[data-k=add]'); await Promise.all(add.getAnimations().map(a => a.finished)); return getComputedStyle(add).opacity; }, y);
+  const shown = y => run(async y => { const moved = new Promise(r => addEventListener('scroll', r, { once: true })), from = scrollY; scrollTo(0, y); if (scrollY !== from) await moved; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); const add = document.querySelector('[data-k=add]'); await Promise.all(add.getAnimations().map(a => a.finished)); return getComputedStyle(add).opacity; }, y);
   await run(() => T.click('Tugas'));
   assert.deepEqual([await shown(0), await shown(200), await shown(120), await shown(300), await shown(99999)], ['1', '0', '1', '0', '1']);
   await shown(200); await shown(400); await run(() => T.click('Komik'));
@@ -453,6 +476,99 @@ e2e('impor password dari Chrome: terenkripsi, tidak digandakan, dan file yang sa
   assert.deepEqual(items.map(i => [i.title, i.user, i.secret]).sort(), [['Toko', 'siti', 'rahasia'], ['contoh.com', 'budi', 'a,"b']]);
   assert.equal(await run(() => (localStorage['laci-open'] ?? '').includes('rahasia')), false);
   assert.deepEqual(tab.errors, []);
+});
+
+// ---------- sinkron ----------
+const ACCOUNT = 'kata-sandi-akun';
+async function pair(t) {
+  const site = await serve(t); site.account = ACCOUNT;
+  const [a, b] = await Promise.all([1, 2].map(async () => (await device(t, site)).tab()));
+  const connect = (d, master = MASTER, account = ACCOUNT) => d.run(async (account, master) => { await T.click('Pengaturan'); await T.click(document.body.innerText.includes('Hubungkan lagi') ? 'Hubungkan lagi' : 'Hubungkan'); await T.fill({ email: 'uji@contoh.com', account, master }); await T.click('Hubungkan'); }, account, master);
+  const linked = d => d.run(async () => { await T.closed(); await T.sees('Terhubung sebagai uji@contoh.com'); });
+  const nudge = d => d.run(() => { dispatchEvent(new Event('online')); });
+  const has = async (d, want) => { for (let n = 0; n < 8; n++) { await nudge(d); await sleep(100); const ok = await d.run(async want => { for (let i = 0; i < 100; i++) { if (T.stored().map(i => i.title).sort().join() === want) return true; await new Promise(r => setTimeout(r, 25)); } return false; }, want.join()); if (ok) return; } assert.deepEqual(await d.run(() => T.stored().map(i => i.title).sort()), want); };
+  const sent = async d => { await d.run(() => T.wait(() => !localStorage['laci-ubah'], 'terkirim')); };
+  const quick = (d, title) => d.run(async title => { await T.click('Hari ini'); await T.fill({ title }); await T.click('Tambah'); }, title);
+  const lock = d => d.run(async () => { await T.click('Kunci'); await T.wait(() => document.querySelector('#lock').hidden); });
+  const secrets = async (d, master = MASTER) => (await openVault(await d.run(() => localStorage['laci-vault']), master)).data.items.map(i => `${i.title}=${i.secret}`).sort();
+  return { site, a, b, connect, linked, has, sent, quick, lock, secrets, nudge };
+}
+
+e2e('sinkron: dua perangkat berisi sama, juga saat terkunci, dan server tidak pernah melihat isinya', async t => {
+  const { site, a, b, connect, linked, has, sent, quick, lock, secrets, nudge } = await pair(t);
+  await a.run(async m => { await T.create(m); await T.add('Password', 'Tambah password', { title: 'Surel', secret: 'rahasia-a' }); }, MASTER);
+  await quick(a, 'Dari A');
+  await quick(b, 'Dari B'); // perangkat kedua sudah berisi, dan belum punya master password
+  await connect(b); await b.run(async () => { await T.sees('Akun ini masih kosong'); await T.click('Batal'); });
+  await connect(a, MASTER, 'salah-sekali'); await a.run(async () => { await T.sees('Email atau kata sandi akun salah.'); await T.click('Batal'); });
+  await connect(a); await linked(a);
+  await connect(b, 'master yang keliru'); await b.run(async () => { await T.sees('Master password salah'); await T.click('Batal'); });
+  await connect(b); await linked(b);
+  await has(a, ['Dari A', 'Dari B']); await has(b, ['Dari A', 'Dari B']);
+  assert.deepEqual(await secrets(b), ['Surel=rahasia-a']);
+  // Terkunci di kedua sisi: tugas tetap tersinkron.
+  await sent(a); await sent(b); await lock(a); await lock(b);
+  await quick(a, 'Saat terkunci'); await has(b, ['Dari A', 'Dari B', 'Saat terkunci']);
+  // Hapusan ikut, tidak hidup lagi.
+  await b.run(async () => { await T.click('Tugas'); await T.open('Dari A'); await T.click('Hapus'); });
+  await has(a, ['Dari B', 'Saat terkunci']);
+  // Password berubah di kedua sisi, satu sisi terkunci saat menerima.
+  await a.run(async m => { await T.unlock(m); await T.add('Password', 'Tambah password', { title: 'Bank', secret: 'rahasia-b' }); }, MASTER); await sent(a);
+  await nudge(b); await b.run(want => T.wait(() => localStorage['laci-vault'] === want, 'brankas sampai'), site.row.vault);
+  await b.run(m => T.unlock(m), MASTER);
+  await b.run(() => T.add('Password', 'Tambah password', { title: 'Toko', secret: 'rahasia-c' })); await sent(b);
+  await a.run(() => T.click('Password'));
+  for (let n = 0; n < 5 && (await secrets(a)).length < 3; n++) { await nudge(a); await sleep(2200); }
+  assert.deepEqual(await secrets(a), ['Bank=rahasia-b', 'Surel=rahasia-a', 'Toko=rahasia-c']);
+  // Tidak ada kirim-mengirim tanpa akhir setelah sama.
+  await sent(a); await sent(b); await nudge(a); await nudge(b); await sleep(2500);
+  const settled = site.row.version; for (let n = 0; n < 2; n++) { await nudge(a); await nudge(b); await sleep(1900); }
+  assert.equal(site.row.version, settled);
+  for (const word of ['Dari A', 'Surel', 'rahasia', MASTER]) assert.ok(!site.sent.includes(word), word);
+  assert.deepEqual([...a.errors, ...b.errors], []);
+});
+
+e2e('sinkron: server mati, tabrakan, dan sesi berakhir tidak menghilangkan data', async t => {
+  const { site, a, b, connect, linked, has, sent, quick } = await pair(t);
+  await a.run(m => T.create(m), MASTER); await connect(a); await linked(a); await connect(b); await linked(b);
+  site.mode = 'down'; await quick(a, 'Luring'); await sleep(2200);
+  assert.ok(await a.run(() => !!localStorage['laci-ubah']));
+  await a.run(async () => { await T.click('Pengaturan'); await T.sees('Server belum terjangkau'); });
+  site.mode = 'ok'; site.race = true; await has(b, []); await a.run(() => { dispatchEvent(new Event('online')); });
+  await sent(a); await has(b, ['Luring']);
+  await a.run(() => { const l = JSON.parse(localStorage['laci-sinkron']); l.expires = 0; localStorage['laci-sinkron'] = JSON.stringify(l); });
+  site.expired = true; await quick(a, 'Sesi habis');
+  await a.run(async () => { await T.click('Pengaturan'); await T.sees('Login sudah berakhir'); });
+  site.expired = false; await a.run(m => T.unlock(m), MASTER).catch(() => {}); await connect(a); await linked(a);
+  await has(b, ['Luring', 'Sesi habis']);
+  await a.run(async () => { await T.click('Putuskan'); await T.sees('Hubungkan'); });
+  assert.equal(await a.run(() => localStorage['laci-sinkron'] ?? null), null);
+  assert.equal(await a.run(() => T.stored().length), 2);
+});
+
+e2e('sinkron: master password diganti, perangkat lain ikut, dan password yang belum terkirim tidak hilang', async t => {
+  const { site, a, b, connect, linked, sent, secrets, nudge } = await pair(t), NEW = 'kunci baru yang panjang';
+  const change = (d, old, fresh) => d.run(async (old, fresh) => { await T.click('Pengaturan'); await T.click('Ganti master password'); await T.fill({ old, fresh, again: fresh }); await T.click('Ganti'); await T.closed(); }, old, fresh);
+  await a.run(async m => { await T.create(m); await T.add('Password', 'Tambah password', { title: 'Surel', secret: 'satu' }); }, MASTER);
+  await connect(a); await linked(a); await connect(b); await linked(b); await sent(a); await sent(b);
+  await b.run(() => { dispatchEvent(new Event('online')); }); await sleep(2200);
+  await change(a, MASTER, NEW); await sent(a); await nudge(b);
+  await b.run(() => T.wait(() => document.querySelector('#lock').hidden, 'terkunci'));
+  await b.run(m => T.unlock(m), NEW);
+  await b.run(() => T.click('Tambah password')); await b.run(async () => { await T.click('Batal'); await T.closed(); }); await sent(b);
+  // B menyimpan password saat server mati, sementara A mengganti master password lagi.
+  await nudge(a); await sleep(2200); await sent(a);
+  const third = 'kunci ketiga yang panjang';
+  await b.run(() => { globalThis.realFetch = fetch; globalThis.fetch = async () => { throw new TypeError('putus'); }; });
+  await b.run(() => T.add('Password', 'Tambah password', { title: 'Baru', secret: 'dua' }));
+  await change(a, NEW, third); await sent(a);
+  await b.run(() => { globalThis.fetch = realFetch; }); await nudge(b);
+  await b.run(async () => { await T.click('Pengaturan'); await T.sees('Hubungkan lagi dengan master password yang baru'); });
+  assert.deepEqual(await secrets(b, NEW), ['Baru=dua', 'Surel=satu']);
+  await connect(b, third); await linked(b); await sent(b);
+  assert.deepEqual(await secrets(b, third), ['Baru=dua', 'Surel=satu']);
+  assert.deepEqual((await openVault(site.row.vault, third)).data.items.length, 2);
+  assert.deepEqual([...a.errors, ...b.errors], []);
 });
 
 e2e('hapus lalu urungkan mengembalikan item', async t => {

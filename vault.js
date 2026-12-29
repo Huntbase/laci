@@ -63,6 +63,16 @@ export function merge(a, b) {
   };
 }
 
+// Dua data berisi sama jika semua item dan hapusannya bertanda waktu sama, apa pun urutannya.
+export const same = (a, b) => {
+  const print = d => JSON.stringify([d.items.map(i => `${i.id} ${i.updated}`).sort(), Object.entries(d.deleted).map(String).sort(), [...d.labels].sort(), d.lastBackup]);
+  return print(a) === print(b);
+};
+
+// Kunci sinkron: acak, bukan dari kata sandi, supaya tugas dan catatan tersinkron juga saat bagian Password terkunci.
+export const newSyncKey = () => toB64(crypto.getRandomValues(new Uint8Array(32)));
+export const syncLock = async raw => ({ salt: '', iterations: ITERATIONS, key: await crypto.subtle.importKey('raw', fromB64(raw), 'AES-GCM', false, ['encrypt', 'decrypt']) });
+
 const CHARS = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*-_=+?';
 const KINDS = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z0-9]/];
 export function randomPassword(length = 20) {

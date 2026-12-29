@@ -1,4 +1,5 @@
-import { createLock, seal, openVault, openWithKey, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, REPEATS, split, quickDate, calendarLink, calendarFile, fromCsv, isList, hasBox, toList, clearList, tickLine } from './vault.js';
+import { createLock, seal, openVault, openWithKey, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, REPEATS, split, quickDate, calendarLink, calendarFile, fromCsv, same, newSyncKey, syncLock, isList, hasBox, toList, clearList, tickLine } from './vault.js';
+import * as server from './sinkron.js';
 
 const STORE = 'laci-vault'; // password, terenkripsi
 const OPEN = 'laci-open'; // tugas, komik, catatan: tanpa enkripsi supaya terbuka tanpa password
@@ -7,6 +8,8 @@ const CLIP = 30_000;
 const STILL = 'laci-still'; // rubah dan bintang tidak bergerak
 const LATER = 'laci-nanti'; // kapan pengingat backup ditutup di perangkat ini
 const SORT = 'laci-urut'; // komik diurutkan dari yang terakhir dibaca
+const LINK = 'laci-sinkron'; // sesi login dan kunci sinkron perangkat ini
+const DIRTY = 'laci-ubah'; // ada perubahan yang belum terkirim
 const DAY = 86_400_000;
 const STATUS = ['Dibaca', 'Rencana', 'Jeda', 'Tamat', 'Berhenti'];
 const SECTIONS = ['task', 'note', 'comic', 'password']; // urutan menu dan hasil pencarian
@@ -74,7 +77,8 @@ function save() {
   data = merge(data, JSON.parse(localStorage.getItem(OPEN)) ?? emptyData());
   render();
   let failed;
-  try { localStorage.setItem(OPEN, JSON.stringify(data)); } catch (e) { failed = e; }
+  try { localStorage.setItem(OPEN, JSON.stringify(data)); if (link) localStorage.setItem(DIRTY, crypto.randomUUID()); } catch (e) { failed = e; }
+  syncSoon();
   queue = queue.then(async () => {
     try {
       if (lock) {
@@ -124,6 +128,7 @@ function remove(item) {
 addEventListener('storage', async e => {
   if (e.key === null) return location.reload();
   if (e.key === OPEN) { data = merge(data, JSON.parse(e.newValue) ?? emptyData()); return render(); }
+  if (e.key === LINK) { link = JSON.parse(e.newValue); return page === 'settings' && !dialog.open && render(); }
   if (e.key !== STORE) return;
   if (!lock) {
     if (e.oldValue === null) { gateForm = null; render(); } // master password baru dibuat di tab lain
@@ -378,7 +383,7 @@ function opener(type, i, sub) {
   if (MENU[type]) onHold(b, () => itemMenu(i));
   return b;
 }
-const link = i => safeUrl(i.url ?? '') && h('a', { href: safeUrl(i.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Buka ${i.title}` }, 'Buka');
+const visit = i => safeUrl(i.url ?? '') && h('a', { href: safeUrl(i.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Buka ${i.title}` }, 'Buka');
 
 const setStill = () => document.documentElement.toggleAttribute('data-still', !!localStorage.getItem(STILL));
 function cheer() {
@@ -528,12 +533,12 @@ const rows = {
   comic: i => h('li', { className: 'row' },
     withBar(i, opener('comic', i, i.chapter ? [`${i.status}, chapter `, h('b', null, String(i.chapter)), i.total ? ` dari ${i.total}` : ''] : i.status)),
     i.status !== 'Tamat' && btn('+1', () => read(i), { 'aria-label': `Tambah satu chapter ${i.title}`, 'data-k': `n${i.id}` }),
-    link(i)),
+    visit(i)),
   password: i => h('li', { className: 'row' },
     withWarning(i, opener('password', i, i.user)),
     i.user && btn('Salin user', () => copy(i.user, 'Username'), { className: 'quiet' }),
     btn('Salin password', () => copy(i.secret, 'Password', true)),
-    link(i)),
+    visit(i)),
   note: i => {
     const b = opener('note', i, i.body);
     b.classList.add('note');
@@ -741,6 +746,10 @@ const pages = {
       h('p', null, 'File backup berisi semua bagian dan terenkripsi dengan master password. Pakai juga untuk memindahkan data antara HP dan PC.'),
       h('p', null, data.lastBackup ? `Terakhir: ${new Date(data.lastBackup).toLocaleString('id', { dateStyle: 'long', timeStyle: 'short' })}` : 'Belum pernah disimpan.'),
       btn('Simpan backup', backup, { className: 'main' }), btn('Gabungkan backup', importBackup)),
+    server.available && h('section', { className: 'setting' }, h('h2', null, 'Sinkron'),
+      h('p', null, link ? `Terhubung sebagai ${link.email}. ${link.at ? `Terakhir sinkron ${new Date(link.at).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''}` : 'HP dan PC memakai data yang sama. Semua isinya dienkripsi di perangkat ini dulu, jadi server tidak bisa membacanya.'),
+      link && syncNote && h('p', { className: 'error', role: 'status' }, syncNote),
+      btn(link ? 'Hubungkan lagi' : 'Hubungkan', connect, { className: link ? '' : 'main' }), link && btn('Putuskan', disconnect)),
     'showSaveFilePicker' in window && h('section', { className: 'setting' }, h('h2', null, 'Backup otomatis'),
       h('p', null, autoFile ? `Laci memperbarui ${autoFile.name} setiap ada perubahan selama bagian Password terbuka.` : 'Pilih satu file baru, lalu Laci memperbaruinya sendiri selama bagian Password terbuka. Saat terkunci, Laci tidak bisa mengenkripsi filenya.'),
       autoFile && autoIssue && h('p', { className: 'error' }, 'Backup otomatis terakhir gagal. Izinkan lagi, atau pilih file lain.'),
@@ -953,18 +962,156 @@ function importBackup() {
 function changePassword() {
   openDialog('Ganti master password', [secretField('old', 'Master password sekarang'), ...newFields()], 'Ganti', async v => {
     checkNew(v);
+    if (link) {
+      await sync();
+      if (syncNote) throw new Error('Master password hanya bisa diganti saat sinkron berjalan. Periksa internet, lalu coba lagi.');
+    }
     await queue;
     const opened = await openVault(localStorage.getItem(STORE), v.old);
     const next = await createLock(v.fresh);
     await queue;
     if (!lock) throw new Error('Bagian Password sudah terkunci. Buka lagi, lalu ulangi.');
     absorb(opened.data);
+    if (link) writeLink({ keys: await seal({ key: link.key }, next) }); // harus lebih dulu dari brankasnya
     localStorage.setItem(STORE, await seal(vault, next));
     lock = next;
     save(); // backup otomatis ikut memakai master password baru
     toast('Master password diganti. Backup lama tetap memakai yang lama.', 'Simpan backup baru', backup);
   }, { secret: true });
 }
+
+// ---------- sinkron ----------
+let link = server.available ? JSON.parse(localStorage.getItem(LINK)) : null, syncNote = '', syncTimer;
+const ivOf = text => text ? parseFile(text).iv : null;
+function writeLink(changes) {
+  const now = JSON.parse(localStorage.getItem(LINK));
+  link = now && { ...now, ...changes }; // null: sudah diputuskan di tab lain
+  if (link) localStorage.setItem(LINK, JSON.stringify(link));
+}
+function syncSoon() {
+  if (!link) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(sync, 1500);
+}
+async function access() {
+  if (link.expires > Date.now() + 60_000) return link.access;
+  try { writeLink(await server.refresh(link.refresh)); }
+  catch (e) { throw [400, 401, 403].includes(e.status) ? new Error('Login sudah berakhir. Hubungkan lagi.') : e; }
+  if (!link) throw new Error('Sinkron sudah diputuskan.');
+  return link.access;
+}
+// Satu per satu, juga antar tab, supaya sesi login tidak diperbarui dua kali bersamaan.
+async function sync() {
+  if (!link) return;
+  await navigator.locks.request(LINK, async () => {
+    link = JSON.parse(localStorage.getItem(LINK));
+    if (!link) return;
+    try {
+      const blocked = await exchange();
+      syncNote = !blocked ? '' : lock ? 'Master password diganti di perangkat lain. Hubungkan lagi dengan master password yang baru.' : 'Password belum tersinkron. Buka bagian Password sekali.';
+      if (!blocked) writeLink({ at: Date.now() });
+    } catch (e) {
+      const offline = e instanceof TypeError || e.name === 'TimeoutError' || e.status >= 500;
+      if (!offline) console.error(e);
+      syncNote = offline ? 'Server belum terjangkau. Dicoba lagi otomatis.' : e.message;
+    }
+  });
+  if (page === 'settings' && !dialog.open) render();
+}
+// Hasilnya true jika bagian Password menunggu pengguna.
+async function exchange() {
+  for (let n = 0; n < 4; n++) {
+    const mark = localStorage.getItem(DIRTY), token = await access();
+    if (!mark && await server.version(token) === link.version) return false;
+    const row = await server.row(token);
+    if (!row) throw new Error('Data di server tidak ditemukan. Putuskan, lalu hubungkan lagi.');
+    const key = await syncLock(link.key), remote = await openWithKey(row.open, key.key), patch = {};
+    const before = data;
+    data = merge(merge(data, JSON.parse(localStorage.getItem(OPEN)) ?? emptyData()), remote);
+    if (!same(data, before)) { localStorage.setItem(OPEN, JSON.stringify(data)); render(); }
+    if (!same(data, remote)) patch.open = await seal(data, key);
+    const run = queue.then(() => exchangeVault(row, patch));
+    queue = run.then(() => true, () => true);
+    const blocked = await run;
+    const sent = Object.keys(patch).length > 0;
+    if (sent && !await server.update(token, row.version, patch)) continue; // perangkat lain lebih dulu: ambil lagi, gabungkan lagi
+    writeLink({ version: row.version + (sent ? 1 : 0), ...(patch.vault && { iv: ivOf(patch.vault) }), ...(patch.keys && { keys: null }) });
+    if (!blocked && localStorage.getItem(DIRTY) === mark) localStorage.removeItem(DIRTY);
+    return blocked;
+  }
+  throw new Error('Perangkat lain sedang menyimpan. Dicoba lagi otomatis.');
+}
+// link.iv menandai brankas terakhir yang sama di kedua sisi, jadi terlihat sisi mana yang berubah tanpa membukanya.
+async function exchangeVault(row, patch) {
+  const local = localStorage.getItem(STORE), mine = ivOf(local), theirs = ivOf(row.vault), clean = !local || mine === link.iv, held = lock;
+  const adopt = () => { localStorage.setItem(STORE, row.vault); writeLink({ iv: theirs }); };
+  if (mine === theirs) { writeLink({ iv: theirs }); return false; }
+  if (local && theirs === link.iv) {
+    if (parseFile(local).salt !== parseFile(row.keys).salt) {
+      if (!link.keys) return true;
+      patch.keys = link.keys;
+    }
+    patch.vault = local;
+    return false;
+  }
+  if (held && parseFile(row.vault).salt === held.salt) {
+    const [remote, stored] = [await openWithKey(row.vault, held.key), await openWithKey(local, held.key)];
+    if (lock !== held) return true; // terkunci sementara menunggu
+    vault = merge(merge(vault, stored), remote);
+    if (same(vault, remote)) adopt();
+    else { patch.vault = await seal(vault, held); localStorage.setItem(STORE, patch.vault); }
+    render();
+    return false;
+  }
+  if (!clean) return true;
+  adopt();
+  if (held) { lockVault(); toast('Master password diganti di perangkat lain. Buka lagi dengan yang baru.'); } else { gateForm = null; render(); }
+  return false;
+}
+function connect() {
+  if (localStorage.getItem(STORE) && needLock('Buka bagian Password dulu, lalu hubungkan lagi.')) return;
+  openDialog('Hubungkan sinkron', [
+    field(['email', 'Email akun', { type: 'email', required: true, autocomplete: 'username' }], link?.email),
+    secretField('account', 'Kata sandi akun'),
+    secretField('master', 'Master password'),
+    h('p', { className: 'hint' }, 'Jika akun ini sudah berisi data, pakai master password dari perangkat pertama. Data di sini digabungkan, lalu kedua perangkat memakai master password yang sama.')], 'Hubungkan', async v => {
+    const email = v.email.trim(), session = await server.login(email, v.account);
+    await navigator.locks.request(LINK, async () => {
+      let row = await server.row(session.access), key;
+      if (!row) {
+        if (!lock) throw new Error('Akun ini masih kosong. Buat master password dulu di bagian Password.');
+        await queue;
+        const stored = localStorage.getItem(STORE), opened = await openVault(stored, v.master);
+        key = newSyncKey();
+        row = { version: 1, open: await seal(data, await syncLock(key)), vault: stored, keys: await seal({ key }, opened.lock) };
+        await server.create(session.access, row);
+      } else {
+        const opened = await openVault(row.vault, v.master);
+        ({ key } = await openWithKey(row.keys, opened.lock.key));
+        if (!lock && localStorage.getItem(STORE)) throw new Error('Bagian Password sudah terkunci. Buka lagi, lalu ulangi.');
+        await queue;
+        lock = opened.lock; gateForm = null; lastActive = Date.now();
+        absorb(opened.data);
+        localStorage.setItem(STORE, row.vault);
+      }
+      link = { ...session, email, key, version: 0, iv: ivOf(row.vault) };
+      localStorage.setItem(LINK, JSON.stringify(link));
+    });
+    if (!await save()) throw new Error('Sudah terhubung, tetapi datanya belum tersimpan di perangkat ini.');
+    await sync();
+    toast(syncNote || 'Terhubung. Data tersinkron otomatis.');
+  }, { secret: true });
+}
+function disconnect() {
+  if (!confirm('Putuskan sinkron di perangkat ini? Data di sini dan di server tidak dihapus.')) return;
+  server.logout(link.access).catch(() => {}); // tanpa internet pun tetap diputuskan di sini
+  localStorage.removeItem(LINK); localStorage.removeItem(DIRTY);
+  link = null; syncNote = '';
+  render();
+}
+addEventListener('online', syncSoon);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(); });
+setInterval(() => { if (!document.hidden) sync(); }, 60_000);
 
 // ---------- gerbang bagian Password ----------
 function gate(mode) {
@@ -1009,6 +1156,7 @@ search.oninput = render;
 if ('showSaveFilePicker' in window) autoStore('readonly', s => s.get('auto')).then(f => { autoFile = f; if (page === 'settings') render(); }).catch(console.error);
 navigator.storage?.persist?.(); // minta browser tidak membuang data saat penyimpanan penuh
 setStill();
+sync();
 if (location.hash.startsWith('#bagikan?')) {
   const shared = Object.fromEntries(new URLSearchParams(location.hash.slice(9)));
   page = 'comic';
