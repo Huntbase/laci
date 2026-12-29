@@ -5,16 +5,15 @@
   --night: #17206b; --map: #cfdefc; --sheet: #fff; --ink: #101a4d; --muted: #4f5a80;
   --wash: #f5f7ff; --edge: #7c88b0; --cobalt: #2f45c5; --fox: #ff7a33; --late: #b0123c; --soft: #edf1fd;
   --field: #fff; --hint: #5a668c; --button: #e2e9fc; --button-hover: #cfdafa; --month-hover: #b9ccf8; --notice: #fff0b8; --on-fox: #101a4d;
-  color-scheme: light dark;
+  color-scheme: light;
   scrollbar-gutter: stable; background: var(--sheet); /* isi tidak bergeser saat bilah gulir muncul, jalurnya sewarna lembar isi */
   font: 100%/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --night: #202b7d; --map: #202b7d; --sheet: #0d1130; --ink: #eceffe; --muted: #aab4dc;
-    --wash: #141a3d; --edge: #6f7dbd; --cobalt: #a3b4ff; --late: #ff92aa; --soft: #1a2150;
-    --field: #141a3d; --hint: #9aa5d0; --button: #232c63; --button-hover: #2f3a7c; --month-hover: #34409a; --notice: #4a3a10;
-  }
+:root[data-dark] {
+  color-scheme: dark;
+  --night: #202b7d; --map: #202b7d; --sheet: #0d1130; --ink: #eceffe; --muted: #aab4dc;
+  --wash: #141a3d; --edge: #6f7dbd; --cobalt: #a3b4ff; --late: #ff92aa; --soft: #1a2150;
+  --field: #141a3d; --hint: #9aa5d0; --button: #232c63; --button-hover: #2f3a7c; --month-hover: #34409a; --notice: #4a3a10;
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -49,6 +48,20 @@ button.quiet { background: none; color: var(--muted); }
 button.danger { color: var(--late); }
 input:not([type=checkbox]), select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); }
 textarea { resize: vertical; }
+select { appearance: none; padding-right: 38px; background: var(--field) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="%237c88b0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 5 5 5-5"/></svg>') right 12px center / 14px 9px no-repeat; cursor: pointer; }
+/* Daftar pilihannya ikut bergaya di Chrome dan Edge. Di HP lain tetap memakai pemilih bawaannya. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { align-items: center; }
+  select::picker-icon { display: none; }
+  ::picker(select) { margin: 4px 0; padding: 6px; border: 1px solid var(--button); border-radius: 12px; background: var(--sheet); color: var(--ink); box-shadow: 0 10px 30px rgb(5 8 30 / .28); opacity: 0; transform: translateY(-6px); transition: opacity .16s, transform .16s, overlay .16s allow-discrete, display .16s allow-discrete; }
+  ::picker(select):popover-open { opacity: 1; transform: none; }
+  @starting-style { ::picker(select):popover-open { opacity: 0; transform: translateY(-6px); } }
+  option { min-height: 44px; padding: 0 12px; border-radius: 8px; font-weight: 400; }
+  option:hover, option:focus-visible { background: var(--soft); }
+  option:checked { font-weight: 650; }
+  option::checkmark { color: var(--cobalt); }
+}
 /* Bagian yang punya pencarian sendiri cukup satu kolom cari, di tempat pencarian semua laci. */
 main:has(.find) #search { display: none; }
 main:has(.find) #view { margin-top: 0; }
@@ -83,10 +96,10 @@ main > * { max-width: 760px; margin-inline: auto; }
 .sky { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .sky::before { content: ""; position: absolute; inset: 0 0 0 -360px; background: url(langit.svg); animation: drift 24s var(--since) linear infinite; }
 .sky::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 86% 100%, rgb(255 122 51 / .6), transparent 42%), linear-gradient(90deg, var(--night) 45%, transparent 62%); }
-.sky i { position: absolute; top: 12%; right: -10%; width: 70px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #fff, transparent); opacity: 0; animation: meteor 8s var(--since) linear infinite; }
+.sky i { position: absolute; top: 12%; right: -10%; width: 70px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #fff, transparent); opacity: 0; animation: meteor 24s var(--since) linear infinite; }
 :root[data-still] .sky::before, :root[data-still] .sky i { animation: none; }
 @keyframes drift { to { transform: translateX(360px); } }
-@keyframes meteor { 0%, 78% { opacity: 0; transform: rotate(-24deg); } 81% { opacity: 1; } 90%, 100% { opacity: 0; transform: rotate(-24deg) translateX(-300px); } }
+@keyframes meteor { 0%, 92% { opacity: 0; transform: rotate(-24deg); } 93% { opacity: 1; } 96%, 100% { opacity: 0; transform: rotate(-24deg) translateX(-300px); } }
 .heading { position: relative; display: grid; gap: 6px; }
 .heading p { color: #dfe5ff; }
 #view header::after { content: ""; position: absolute; right: 16px; bottom: 0; width: 117px; height: 135px; background: url(rubah.svg) top / 100% no-repeat; transform-origin: bottom; }
@@ -105,6 +118,10 @@ main > * { max-width: 760px; margin-inline: auto; }
   :root:not([data-still]) #view header[data-type=password]::after { background-image: url(rubah-password.svg#gerak); }
 }
 /* Rubah melompat saat semua tugas hari ini selesai atau komik tamat. */
+#view header.arrive::after { animation: arrive .32s cubic-bezier(.2, .9, .3, 1.2); }
+#view header.nod::after { animation: nod .34s ease-out; }
+@keyframes arrive { from { transform: scale(.9, .7); } }
+@keyframes nod { 45% { transform: translateY(-6px) rotate(-3deg); } }
 #view header.cheer::after { animation: jump .45s cubic-bezier(.3, .7, .4, 1) 2; }
 @keyframes jump { 40% { transform: translateY(-14px) rotate(-5deg); } 75% { transform: scaleY(.95); } }
 #view section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
@@ -135,20 +152,20 @@ ul { list-style: none; padding: 0; }
 .sub b { color: var(--ink); font-size: 1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .late { color: var(--late); font-weight: 600; }
 .sub.late { white-space: normal; }
-progress { appearance: none; width: min(100%, 220px); height: 4px; margin-top: 6px; border: 0; border-radius: 2px; overflow: hidden; background: var(--button); }
-::-webkit-progress-bar { background: var(--button); }
-::-webkit-progress-value { background: var(--cobalt); }
-::-moz-progress-bar { background: var(--cobalt); }
+.bar { display: block; width: 100%; height: 4px; margin-top: 6px; border-radius: 2px; overflow: hidden; background: var(--button); }
+.bar i { display: block; height: 100%; background: var(--cobalt); transform-origin: left; }
+/* Angka chapter bergulir saat +1. */
+.roll { position: relative; display: inline-block; overflow: clip; vertical-align: bottom; }
+.roll i { position: absolute; right: 0; top: 0; font-style: normal; }
 .rest { justify-self: start; margin-top: 8px; color: var(--cobalt); font-weight: 600; }
 mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-shadow: 0 0 0 2px var(--notice); }
 
-/* Rak komik. Sampulnya dibuat dari judul: enam warna, empat motif, dengan punggung buku di kiri. */
+/* Rak komik. Sampulnya dibuat dari judul: sepuluh warna, delapan motif, dengan punggung buku di kiri. */
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr)); gap: 20px 12px; }
 .comic { display: flex; flex-direction: column; min-width: 0; }
 .comic .open { display: flex; flex-direction: column; padding: 0; border-radius: 4px 10px 10px 4px; }
 .comic .sub { margin-top: 6px; }
 .comic .sub b { font-size: inherit; }
-.comic progress { width: 100%; }
 .acts { display: flex; gap: 8px; margin-top: 8px; }
 .acts > * { flex: 1; display: grid; place-items: center; min-width: 0; min-height: 44px; padding: 0; border-radius: 8px; background: var(--button); color: var(--ink); text-decoration: none; font-weight: 600; }
 .cover { position: relative; isolation: isolate; display: block; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; padding: 12px 8px 8px 14px; border-radius: inherit; background-color: var(--book); color: var(--on-book); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
@@ -165,11 +182,19 @@ mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-sha
 [data-c="3"] { --book: #a11440; --tone-2: #d43b68; --on-book: #fff; }
 [data-c="4"] { --book: #a9d6ff; --tone-2: #6fb1f5; --on-book: #101a4d; }
 [data-c="5"] { --book: #17604f; --tone-2: #2f957a; --on-book: #fff; }
+[data-c="6"] { --book: #5b2a86; --tone-2: #8450bb; --on-book: #fff; }
+[data-c="7"] { --book: #ffc2d4; --tone-2: #ff94b3; --on-book: #101a4d; }
+[data-c="8"] { --book: #0e5a6b; --tone-2: #2b8ea4; --on-book: #fff; }
+[data-c="9"] { --book: #c9efc0; --tone-2: #8dd481; --on-book: #101a4d; }
 [data-c=photo] { --book: #101a4d; --on-book: #fff; }
 [data-m="0"] { --motif: repeating-conic-gradient(from -90deg at 60% 110%, var(--tone-2) 0 5deg, transparent 0 13deg); } /* garis kecepatan */
 [data-m="1"] { --motif: radial-gradient(circle at 72% 78%, var(--tone-2) 0 44px, transparent 45px); } /* bulan */
 [data-m="2"] { --motif: radial-gradient(var(--tone-2) 32%, transparent 35%) 0 0 / 12px 12px; } /* titik cetak */
 [data-m="3"] { --motif: conic-gradient(from 135deg at 68% 22%, var(--tone-2) 90deg, transparent 0), conic-gradient(from 135deg at 22% 52%, var(--tone-2) 90deg, transparent 0); } /* gunung */
+[data-m="4"] { --motif: repeating-radial-gradient(circle at 50% 118%, var(--tone-2) 0 7px, transparent 8px 18px); } /* gema */
+[data-m="5"] { --motif: repeating-linear-gradient(-45deg, var(--tone-2) 0 9px, transparent 9px 22px); } /* garis miring */
+[data-m="6"] { --motif: linear-gradient(var(--tone-2) 0 0) 12% 100% / 22% 58% no-repeat, linear-gradient(var(--tone-2) 0 0) 48% 100% / 26% 86% no-repeat, linear-gradient(var(--tone-2) 0 0) 88% 100% / 24% 42% no-repeat; } /* kota */
+[data-m="7"] { --motif: radial-gradient(circle at 42% 62%, var(--tone-2) 0 20px, transparent 21px 28px, var(--tone-2) 29px 32px, transparent 33px); } /* planet */
 /* Judul di atas gambar sendiri selalu punya alas, apa pun gambarnya. */
 [data-c=photo] .title { position: absolute; inset: auto 0 0; padding: 6px 8px 8px 14px; -webkit-line-clamp: 2; background: #101a4d; }
 [data-c=photo] .state { top: 6px; bottom: auto; }
@@ -178,7 +203,7 @@ mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-sha
 .preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .field .name { font-size: .875rem; font-weight: 600; }
-.field .upload { position: relative; display: grid; place-items: center; min-height: 44px; padding: 0 14px; border-radius: 8px; background: var(--button); font-size: 1rem; font-weight: 400; cursor: pointer; }
+.field .upload { font-size: 1rem; font-weight: 400; }
 .upload input[type=file] { position: absolute; inset: 0; min-height: 0; opacity: 0; cursor: pointer; }
 .upload:has(:focus-visible) { outline: 2px solid var(--cobalt); outline-offset: 2px; }
 .mark { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: 4px; border-radius: 10px; background-color: var(--book); color: var(--on-book); font: 700 1.25rem/1 var(--judul); }
@@ -203,11 +228,11 @@ mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-sha
 
 /* Tugas dicentang: kotak memantul, centang tergambar, percikan keluar, lalu judul tercoret dari kiri. */
 .tick { position: relative; }
-.ticked [type=checkbox] { animation: tick .4s cubic-bezier(.3, .7, .4, 1); }
-.ticked [type=checkbox]::before { animation: draw .26s .08s ease-out backwards; }
-.ticked .tick::after { content: ""; position: absolute; left: calc(50% - 2.5px); top: calc(50% - 2.5px); width: 5px; height: 5px; border-radius: 50%; pointer-events: none; animation: burst .55s .12s ease-out both; }
-.ticked .title { color: var(--muted); transition: color .3s .2s; }
-.ticked .title span { background: linear-gradient(currentColor, currentColor) 0 56% / 100% 1.5px no-repeat; animation: strike .34s .18s ease-out backwards; }
+.ticked [type=checkbox] { animation: tick .3s cubic-bezier(.3, .7, .4, 1); }
+.ticked [type=checkbox]::before { animation: draw .2s .05s ease-out backwards; }
+.ticked .tick::after { content: ""; position: absolute; left: calc(50% - 2.5px); top: calc(50% - 2.5px); width: 5px; height: 5px; border-radius: 50%; pointer-events: none; animation: burst .33s ease-out both; }
+.ticked .title { color: var(--muted); transition: color .2s .1s; }
+.ticked .title span { background: linear-gradient(currentColor, currentColor) 0 56% / 100% 1.5px no-repeat; animation: strike .22s .1s ease-out backwards; }
 @keyframes tick { 30% { transform: scale(.78); } 65% { transform: scale(1.22); } }
 @keyframes draw { from { clip-path: polygon(12% 46%, 0 60%, 0 60%, 0 60%, 12% 46%, 12% 46%); } 40% { clip-path: polygon(12% 46%, 0 60%, 38% 95%, 38% 95%, 36% 69%, 36% 69%); } }
 @keyframes strike { from { background-size: 0 1.5px; } }
@@ -217,7 +242,14 @@ mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-sha
   to { opacity: 0; box-shadow: 0 -23px var(--fox), 20px -12px #ffd36b, 20px 12px var(--fox), 0 23px #ffd36b, -20px 12px var(--fox), -20px -12px #ffd36b; }
 }
 @media (forced-colors: active) { [type=checkbox] { appearance: auto; } }
-summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
+summary { display: flex; align-items: center; gap: 12px; cursor: pointer; padding: 12px 0; color: var(--muted); list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
+[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+/* Isinya melebar dan menyempit. Browser yang belum mendukung langsung membukanya. */
+:root { interpolate-size: allow-keywords; }
+details::details-content { height: 0; overflow: clip; transition: height .24s cubic-bezier(.2, .8, .2, 1), content-visibility .24s allow-discrete; }
+details[open]::details-content { height: auto; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Saringan satu baris: digeser ke samping, tidak bertumpuk. Jarak dalam memberi ruang bagi garis fokus. */
@@ -232,11 +264,35 @@ summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 .note .sub { white-space: pre-line; color: inherit; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .note { position: relative; }
 .pin { position: absolute; top: 14px; right: 14px; display: grid; }
-.note:has(.pin) { padding-right: 44px; }
+.note:has(.pin):not(:has(.thumb)) { padding-right: 44px; }
+.note:has(.thumb) .pin { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--sheet); }
+/* Bentuk mengikuti jenisnya: ide seperti ucapan, resep seperti kartu resep bergaris kepala, info seperti tiket, penting berbingkai. */
+[data-shape=ide] { border-radius: 22px 22px 22px 4px; }
+[data-shape=resep] { border-radius: 10px; background: linear-gradient(var(--tone) 0 0) 0 42px / 100% 1.5px no-repeat, var(--tint) !important; }
+[data-shape=info] { border-radius: 10px; }
+/* Lekuk dan gerigi digambar dengan warna halaman, bukan mask, karena mask membuat HP lambat tersendat. */
+[data-shape=info] { padding-inline: 22px; }
+[data-shape=info]::before, [data-shape=info]::after { content: ""; position: absolute; top: calc(50% - 9px); left: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--sheet); }
+[data-shape=info]::after { left: auto; right: -9px; }
+[data-shape=penting] { border-radius: 10px; box-shadow: inset 0 0 0 2px var(--tone); }
 .check { display: flex; align-items: center; cursor: pointer; }
+/* Foto di catatan */
+.thumb { position: relative; display: block; height: 128px; margin-bottom: 4px; border-radius: 6px; overflow: hidden; background: var(--button); }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.thumb span { position: absolute; right: 6px; bottom: 6px; padding: 0 8px; border-radius: 6px; background: var(--sheet); color: var(--ink); font-size: .875rem; }
+.photos { display: grid; gap: 8px; }
+.photos img { display: block; width: 100%; min-height: 120px; border-radius: 8px; background: var(--button); }
+.album { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.album .shot { position: relative; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; background: var(--button); }
+.album .shot img { width: 100%; height: 100%; object-fit: cover; }
+.album .shot button { position: absolute; inset: 0; display: grid; place-items: start end; width: 100%; height: 100%; padding: 4px; background: none; color: var(--ink); }
+.album .shot svg { padding: 3px; border-radius: 50%; background: var(--sheet); }
+.upload { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 8px; background: var(--button); cursor: pointer; }
+.note-form .field .upload { position: relative; width: auto; height: 44px; clip-path: none; background: var(--sheet); color: var(--ink); }
+.missing { display: block; padding: 16px; font-size: .875rem; }
 /* Daftar centang: tepi bawahnya bergerigi seperti struk. */
 .receipt { padding-bottom: 26px; border-radius: 4px 4px 0 0; }
-.receipt:not(:focus-visible) { mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%; }
+.receipt::after { content: ""; position: absolute; inset: auto 0 0; height: 7px; background: conic-gradient(from -45deg at bottom, #0000 90deg, var(--sheet) 0) 50% / 14px 7px; }
 .tally { align-self: end; padding-top: 6px; border-top: 1.5px dashed color-mix(in srgb, var(--tone, var(--muted)) 45%, transparent); font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tag { font-size: .875rem; color: var(--tone); font-weight: 600; }
 [data-tint] { background: var(--tint, var(--soft)); }
@@ -248,16 +304,14 @@ summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 [data-tint="5"] { --tint: #e7ddfb; --tone: #5a35a3; }
 [data-tint="6"] { --tint: #c9eff0; --tone: #0d5c63; }
 [data-tint="7"] { --tint: #e4e8c4; --tone: #535a12; }
-@media (prefers-color-scheme: dark) {
-  [data-tint="0"] { --tint: #4a3a10; --tone: #ffd968; }
-  [data-tint="1"] { --tint: #55203a; --tone: #ffa6c4; }
-  [data-tint="2"] { --tint: #174530; --tone: #8fe0ae; }
-  [data-tint="3"] { --tint: #1f3a72; --tone: #a9c8ff; }
-  [data-tint="4"] { --tint: #573018; --tone: #ffbd8c; }
-  [data-tint="5"] { --tint: #3b2b6b; --tone: #ccb6ff; }
-  [data-tint="6"] { --tint: #124a50; --tone: #86dfe4; }
-  [data-tint="7"] { --tint: #3f4418; --tone: #d5dc86; }
-}
+[data-dark] [data-tint="0"] { --tint: #4a3a10; --tone: #ffd968; }
+[data-dark] [data-tint="1"] { --tint: #55203a; --tone: #ffa6c4; }
+[data-dark] [data-tint="2"] { --tint: #174530; --tone: #8fe0ae; }
+[data-dark] [data-tint="3"] { --tint: #1f3a72; --tone: #a9c8ff; }
+[data-dark] [data-tint="4"] { --tint: #573018; --tone: #ffbd8c; }
+[data-dark] [data-tint="5"] { --tint: #3b2b6b; --tone: #ccb6ff; }
+[data-dark] [data-tint="6"] { --tint: #124a50; --tone: #86dfe4; }
+[data-dark] [data-tint="7"] { --tint: #3f4418; --tone: #d5dc86; }
 
 /* Balon ucapan: ekornya menunjuk rubah di kepala halaman. */
 .say { position: relative; display: grid; gap: 8px; margin-top: 6px; padding: 18px 20px 20px; border-radius: 14px; background: var(--soft); }
@@ -277,8 +331,8 @@ summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 .join input { flex: 1; min-width: 0; }
 .panels { display: grid; }
 .setting + .setting { border-top: 1px solid var(--button); }
-.setting summary { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; min-height: 68px; padding: 10px 0; list-style: none; }
-.setting summary::-webkit-details-marker { display: none; }
+.setting summary::before { display: none; }
+.setting summary { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; min-height: 68px; padding: 10px 0; }
 .setting summary h2 { color: var(--ink); }
 .setting summary span { grid-row: 2; font-size: .875rem; }
 .setting summary::after { content: ""; grid-area: 1 / 2 / 3; width: 9px; height: 9px; margin-right: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
@@ -296,7 +350,7 @@ dialog .note-form { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; paddi
 .note-form > :not(.field:has(select), .check) { grid-column: 1 / -1; }
 .note-form h2 { font-size: .938rem; font-weight: 600; }
 .note-form .field label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.note-form select { justify-self: start; width: auto; max-width: 100%; border-color: transparent; border-radius: 22px; padding-inline: 14px; background: var(--sheet); color: var(--line); font-weight: 600; }
+.note-form select { justify-self: start; width: auto; max-width: 100%; border-color: transparent; border-radius: 22px; padding-inline: 14px; background-color: var(--sheet); color: var(--line); font-weight: 600; padding-right: 36px; }
 .note-form .check { position: relative; align-self: start; padding: 0 14px 0 10px; gap: 6px; border-radius: 22px; }
 .note-form .check:has(:checked) { background: var(--line); color: var(--sheet); font-weight: 600; }
 .note-form .check:has(:focus-visible) { outline: 2px solid var(--line); outline-offset: 2px; }
@@ -321,10 +375,19 @@ dialog .note-form { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; paddi
 .menu button:last-child { justify-content: center; }
 .menu button:focus-visible, .menu button:active { background: var(--soft); }
 .menu hr { border: 0; border-top: 1px solid var(--button); margin: 4px 0; }
-dialog[open] { animation: pop .18s cubic-bezier(.2, .8, .2, 1); }
-dialog[open]::backdrop { animation: fade .18s; }
-@keyframes pop { from { opacity: 0; transform: translateY(8px); } }
-@keyframes fade { from { opacity: 0; } }
+/* Muncul dari bawah sedikit, lalu pergi ke arah yang sama. */
+dialog, dialog::backdrop { opacity: 0; transition: opacity .18s, transform .18s ease-in, overlay .18s allow-discrete, display .18s allow-discrete; }
+dialog { transform: translateY(14px) scale(.985); }
+dialog:not([open]) { pointer-events: none; }
+dialog[open], dialog[open]::backdrop { opacity: 1; }
+dialog[open] { transform: none; transition-duration: .24s; transition-timing-function: cubic-bezier(.2, .8, .2, 1); }
+@starting-style { dialog[open], dialog[open]::backdrop { opacity: 0; } dialog[open] { transform: translateY(14px) scale(.985); } }
+.ask { width: min(380px, calc(100vw - 32px)); }
+.ask p { margin-bottom: 20px; }
+/* Digambar sebentar di balik halaman, hampir tembus pandang, supaya browser menyiapkannya lebih dulu. */
+.warm { position: fixed; z-index: -1; inset: 0; padding: 16px; overflow: hidden; contain: strict; opacity: .01; pointer-events: none; background: var(--sheet); }
+.warm > img { position: absolute; top: 0; right: 0; width: 117px; height: 135px; }
+.ghost { position: fixed; z-index: 1; pointer-events: none; }
 dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
 .more-fields { display: grid; gap: 16px; padding-top: 4px; }
 .field { display: grid; gap: 6px; }
@@ -351,7 +414,7 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
 
 .gate { max-width: 420px; }
 
-#toast { position: fixed; z-index: 5; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--sheet); }
+#toast { position: fixed; z-index: 5; left: 50%; bottom: 24px; translate: -50%; width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--sheet); }
 #toast:not(:has(span)) { display: none; }
 #toast button { background: var(--sheet); color: var(--ink); flex: none; }
 #remind { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--notice); color: var(--ink); }

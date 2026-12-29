@@ -2,19 +2,19 @@
 <!-- Gambar yang sama dengan rubah.svg, ditambah gerak. Berkasnya terpisah supaya versi diam pasti diam. -->
 <style>
 .apung{transform-origin:125px 190px}.kepala{transform-origin:124px 158px}.ekor{transform-origin:160px 224px}.lambai{transform-origin:92px 180px}.mata{transform-origin:122px 93px}.kaki{transform-origin:124px 238px}.senang{opacity:0}.pecah,.bintang{transform-box:fill-box;transform-origin:center}
-.gerak{transform-origin:125px 200px}.gerak{animation:roket 7s ease-in-out infinite}
-@keyframes roket{0%,100%{transform:translate(4px,4px) rotate(3deg)}16%{transform:translate(-2px,-10px) rotate(9deg)}32%{transform:translate(4px,8px) rotate(-5deg)}46%{transform:translate(14px,6px) rotate(4deg)}54%{transform:translate(-10px,-8px) rotate(11deg)}70%{transform:translate(-8px,-4px) rotate(7deg)}86%{transform:translate(2px,8px) rotate(-3deg)}}
-.api{transform-origin:204px 233px}.api{animation:api .18s linear infinite alternate,ngebut 7s ease-in-out infinite;animation-composition:replace,add}
-@keyframes api{from{transform:scale(.85,.9)}to{transform:scale(1.02,1.08)}}@keyframes ngebut{0%,46%,78%,100%{transform:scale(.8,1)}54%,68%{transform:scale(1.35,1.15)}}
+.gerak{transform-origin:125px 200px}.gerak{animation:roket 16s ease-in-out infinite}
+@keyframes roket{72%{transform:translate(3px,-3px) rotate(1deg)}0%,43.75%,100%{transform:translate(4px,4px) rotate(3deg)}7%{transform:translate(-2px,-10px) rotate(9deg)}14%{transform:translate(4px,8px) rotate(-5deg)}20.13%{transform:translate(14px,6px) rotate(4deg)}23.63%{transform:translate(-10px,-8px) rotate(11deg)}30.63%{transform:translate(-8px,-4px) rotate(7deg)}37.63%{transform:translate(2px,8px) rotate(-3deg)}}
+.api{transform-origin:204px 233px}.api{animation:api .3s linear infinite alternate,ngebut 16s ease-in-out infinite;animation-composition:replace,add}
+@keyframes api{from{transform:scale(.85,.9)}to{transform:scale(1.02,1.08)}}@keyframes ngebut{0%,20.13%,34.13%,43.75%,100%{transform:scale(.8,1)}23.63%,29.75%{transform:scale(1.35,1.15)}}
 .ekor{animation:ekor .9s ease-in-out infinite alternate}@keyframes ekor{from{transform:rotate(-30deg)}to{transform:rotate(-14deg)}}
-.kepala{animation:kepala 7s ease-in-out infinite}@keyframes kepala{0%,100%{transform:none}16%{transform:rotate(-6deg)}32%{transform:rotate(6deg)}46%{transform:rotate(-4deg)}54%{transform:rotate(9deg)}70%{transform:rotate(3deg)}}
-.lambai{animation:lambai 7s ease-in-out infinite}@keyframes lambai{0%,44%,100%{transform:rotate(-4deg)}20%{transform:rotate(6deg)}52%,60%,68%{transform:rotate(22deg)}56%,64%,72%{transform:rotate(2deg)}}
+.kepala{animation:kepala 16s ease-in-out infinite}@keyframes kepala{0%,43.75%,100%{transform:none}7%{transform:rotate(-6deg)}14%{transform:rotate(6deg)}20.13%{transform:rotate(-4deg)}23.63%{transform:rotate(9deg)}30.63%{transform:rotate(3deg)}}
+.lambai{animation:lambai 16s ease-in-out infinite}@keyframes lambai{0%,19.25%,43.75%,100%{transform:rotate(-4deg)}8.75%{transform:rotate(6deg)}22.75%,26.25%,29.75%{transform:rotate(22deg)}24.5%,28%,31.5%{transform:rotate(2deg)}}
 .kaki{transform-origin:142px 214px}.kaki{animation:kaki 1.4s ease-in-out infinite alternate}@keyframes kaki{from{transform:rotate(-5deg)}to{transform:rotate(7deg)}}
-.garis path{animation:garis 1.5s linear infinite}.garis path:nth-child(2){animation-delay:-.5s}.garis path:nth-child(3){animation-delay:-1s}.garis path:nth-child(4){animation-delay:-.8s}
+.garis path{animation:garis 4s linear infinite}.garis path:nth-child(2){animation-delay:-1.3s}.garis path:nth-child(3){animation-delay:-2.6s}.garis path:nth-child(4){animation-delay:-2s}
 @keyframes garis{0%{transform:translateX(-20px);opacity:0}25%,65%{opacity:.75}100%{transform:translateX(230px);opacity:0}}
-.senang{animation:senang 7s linear infinite}.mata{animation:mata 7s linear infinite}
-@keyframes senang{0%,50%{opacity:0}50.1%,76%{opacity:1}76.1%,100%{opacity:0}}
-@keyframes mata{0%,50%{opacity:1;transform:none}50.1%,76%{opacity:0;transform:none}76.1%,91%{opacity:1;transform:none}93%{opacity:1;transform:scaleY(.1)}95%,100%{opacity:1;transform:none}}
+.senang{animation:senang 16s linear infinite}.mata{animation:mata 16s linear infinite}
+@keyframes senang{0%,21.88%{opacity:0}21.92%,33.25%{opacity:1}33.29%,43.75%,100%{opacity:0}}
+@keyframes mata{70%,72%{opacity:1;transform:none}71%{opacity:1;transform:scaleY(.1)}0%,21.88%{opacity:1;transform:none}21.92%,33.25%{opacity:0;transform:none}33.29%,39.81%{opacity:1;transform:none}40.69%{opacity:1;transform:scaleY(.1)}41.56%,43.75%,100%{opacity:1;transform:none}}
 .garis path{opacity:0}
 </style>
 <defs>
@@ -27,7 +27,7 @@
       <path d="M156 236c38 26 84 6 84-40 0-26-22-34-18-62-22 12-30 36-20 56 8 18-14 26-40 20Z" fill="url(#o)"/>
       <path d="M239 186c-4-18-20-28-17-52-22 12-30 34-21 53 12-9 26-9 38-1Z" fill="#fff"/>
     </g>
-    
+
     <path d="M158 180c24 2 34 20 18 38" fill="none" stroke="#c9d4f5" stroke-width="26" stroke-linecap="round"/>
     <path d="M94 158c-18 18-26 48-18 72 6 18 26 24 48 23 26-1 44-10 48-30 4-24-4-49-20-65Z" fill="url(#s)"/>
     <g transform="rotate(-4 124 208)"><rect x="96" y="186" width="56" height="40" rx="8" fill="#2f45c5"/><path d="M96 206h56" stroke="#101a4d" stroke-width="3"/><path d="M116 196h16M116 216h16" stroke="#ff7a33" stroke-width="5" stroke-linecap="round"/></g>

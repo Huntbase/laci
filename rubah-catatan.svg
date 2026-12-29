@@ -3,14 +3,14 @@
   <style>
   .ekor{transform-origin:168px 238px}.kepala{transform-origin:122px 158px}.mata{transform-origin:122px 92px}
   :target .ekor{animation:ekor 1s ease-in-out infinite alternate}@keyframes ekor{from{transform:rotate(-5deg)}to{transform:rotate(9deg)}}
-  :target .kepala{animation:kepala 6s ease-in-out infinite}:target .mata{animation:mata 6s linear infinite}:target .senang{animation:senang 6s linear infinite}
-  @keyframes senang{0%,66%{opacity:0}66.1%,88%{opacity:1}88.1%,100%{opacity:0}}
-  @keyframes mata{0%,100%{transform:none}4%,33%{transform:translate(-4px,3px)}39%,62%{transform:translate(-4px,3px)}36%{transform:scaleY(.1)}66%{opacity:1;transform:none}66.1%,88%{opacity:0}88.1%{opacity:1;transform:none}}
-  @keyframes kepala{0%,100%{transform:none}8%,60%{transform:rotate(-7deg)}70%,86%{transform:rotate(6deg)}}
+  :target .kepala{animation:kepala 15s ease-in-out infinite}:target .mata{animation:mata 15s linear infinite}:target .senang{animation:senang 15s linear infinite}
+  @keyframes senang{0%,26.4%{opacity:0}26.44%,35.2%{opacity:1}35.24%,40%,100%{opacity:0}}
+  @keyframes mata{70%,72%{opacity:1;transform:none}71%{opacity:1;transform:scaleY(.1)}0%,40%,100%{transform:none}1.6%,13.2%{transform:translate(-4px,3px)}15.6%,24.8%{transform:translate(-4px,3px)}14.4%{transform:scaleY(.1)}26.4%{opacity:1;transform:none}26.44%,35.2%{opacity:0}35.24%{opacity:1;transform:none}}
+  @keyframes kepala{0%,40%,100%{transform:none}3.2%,24%{transform:rotate(-7deg)}28%,34.4%{transform:rotate(6deg)}}
   .pensil{transform-origin:35px 142px}
-  :target .pensil{animation:pensil 6s linear infinite}@keyframes pensil{0%,64%,100%{transform:none}8%{transform:rotate(22deg)}14%{transform:rotate(16deg) translateY(-4px)}20%{transform:rotate(17deg)}27%{transform:rotate(11deg) translateY(-4px)}34%{transform:rotate(11deg)}42%{transform:rotate(5deg) translateY(-4px)}50%{transform:rotate(5deg)}58%{transform:none}70%,78%,86%{transform:rotate(-3deg)}74%,82%{transform:rotate(8deg)}}
+  :target .pensil{animation:pensil 15s linear infinite}@keyframes pensil{0%,25.6%,40%,100%{transform:none}3.2%{transform:rotate(22deg)}5.6%{transform:rotate(16deg) translateY(-4px)}8%{transform:rotate(17deg)}10.8%{transform:rotate(11deg) translateY(-4px)}13.6%{transform:rotate(11deg)}16.8%{transform:rotate(5deg) translateY(-4px)}20%{transform:rotate(5deg)}23.2%{transform:none}28%,31.2%,34.4%{transform:rotate(-3deg)}29.6%,32.8%{transform:rotate(8deg)}}
   .tulisan{stroke-dasharray:100;stroke-dashoffset:100}
-  :target .tulisan{animation:tulisan 6s linear infinite}@keyframes tulisan{0%,8%{stroke-dashoffset:100;opacity:1}58%,88%{stroke-dashoffset:0;opacity:1}96%,100%{stroke-dashoffset:0;opacity:0}}
+  :target .tulisan{animation:tulisan 15s linear infinite}@keyframes tulisan{0%,3.2%{stroke-dashoffset:100;opacity:1}23.2%,92%{stroke-dashoffset:0;opacity:1}96%,100%{stroke-dashoffset:0;opacity:0}}
   </style>
   <defs>
     <linearGradient id="o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9147"/><stop offset="1" stop-color="#ee5a1c"/></linearGradient>

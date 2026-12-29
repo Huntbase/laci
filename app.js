@@ -13,6 +13,7 @@ const DIRTY = 'laci-ubah'; // ada perubahan yang belum terkirim
 const DAY = 86_400_000;
 const STATUS = ['Dibaca', 'Rencana', 'Jeda', 'Tamat', 'Berhenti'];
 const SECTIONS = ['task', 'note', 'comic', 'password']; // urutan menu dan hasil pencarian
+const THEME = 'laci-tema'; // terang atau gelap, kosong berarti ikut perangkat (dipakai tema.js)
 const ONCE = 'Tidak berulang';
 const LABEL_HINTS = ['Ide', 'Penting', 'Belanja', 'Resep'];
 
@@ -57,13 +58,20 @@ const boxOf = type => type === 'password' ? vault : data;
 const of = type => (boxOf(type)?.items ?? []).filter(i => i.type === type);
 const byName = (a, b) => a.title.localeCompare(b.title, 'id');
 
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let toastTimer;
 function toast(text, action, run) {
   clearTimeout(toastTimer);
-  $('toast').replaceChildren(h('span', null, text), action ? btn(action, () => { $('toast').replaceChildren(); run(); }) : '');
+  const el = $('toast'), first = !el.firstChild;
+  el.getAnimations().forEach(a => a.cancel()); // pesan lama yang sedang pergi
+  el.replaceChildren(h('span', null, text), action ? btn(action, () => { el.replaceChildren(); run(); }) : '');
   // Dialog modal menutupi elemen lain, jadi pesan ikut masuk ke dalamnya.
-  (dialog.open ? dialog : document.body).append($('toast'));
-  toastTimer = setTimeout(() => $('toast').replaceChildren(), 7000);
+  (dialog.open ? dialog : document.body).append(el);
+  if (first) move(el, { opacity: 0, transform: 'translateY(16px)' }, 220);
+  toastTimer = setTimeout(() => {
+    if (calm()) return el.replaceChildren();
+    el.animate([{}, { opacity: 0, transform: 'translateY(16px)' }], { duration: 180, easing: 'ease-in' }).onfinish = () => el.replaceChildren();
+  }, 7000);
 }
 
 // ---------- simpan ----------
@@ -197,7 +205,8 @@ const FORMS = {
     ['label', 'Jenis catatan', { labels: true }],
     ['pinned', 'Sematkan', { check: 'pin' }],
     ['title', 'Judul', { required: true, autofocus: true, placeholder: 'Judul catatan' }],
-    ['body', 'Isi', { area: 7, placeholder: 'Tulis di sini' }]] },
+    ['body', 'Isi', { area: 7, placeholder: 'Tulis di sini' }],
+    ['photos', 'Foto', { photos: true }]] },
 };
 
 const longDate = d => new Date(`${d}T00:00`).toLocaleDateString('id', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -287,9 +296,12 @@ function peek(input) {
   return [button, reveal];
 }
 // Gambar dikecilkan di perangkat ini, karena ikut tersimpan dan tersinkron bersama komiknya.
-// shortcut: sekitar 15 KB per gambar, jadi penyimpanan browser penuh setelah kira-kira 250 sampul. Pindahkan ke IndexedDB jika itu terjadi.
-async function shrink(file) {
-  const image = await createImageBitmap(file), w = 240, height = 360, scale = Math.max(w / image.width, height / image.height);
+// size: sisi terpanjang foto, tanpa dipotong. Tanpa size: sampul 2:3 yang dipotong di tengah.
+// shortcut: sekitar 15 KB per sampul, jadi penyimpanan browser penuh setelah kira-kira 250 sampul. Pindahkan ke IndexedDB jika itu terjadi.
+async function shrink(file, size) {
+  const image = await createImageBitmap(file), fit = Math.min(1, size / Math.max(image.width, image.height));
+  const w = size ? Math.max(1, Math.round(image.width * fit)) : 240, height = size ? Math.max(1, Math.round(image.height * fit)) : 360;
+  const scale = Math.max(w / image.width, height / image.height);
   const canvas = h('canvas', { width: w, height }), draw = canvas.getContext('2d');
   draw.fillStyle = '#fff';
   draw.fillRect(0, 0, w, height);
@@ -311,10 +323,43 @@ function coverField(id, name, label, value) {
   return h('div', { className: 'field' }, h('span', { className: 'name' }, label),
     h('div', { className: 'pick' }, box, h('label', { className: 'upload' }, 'Pilih gambar', file), clear), hint, input);
 }
+const MAX_PHOTOS = 6;
+// Foto baru tetap di memori sampai catatannya disimpan. Yang masuk ke catatan hanya nomornya.
+function photoField(id, name, label, value) {
+  let ids = [...value || []];
+  const input = h('input', { type: 'hidden', name }), album = h('div', { className: 'album' }), hint = h('p', { className: 'hint', role: 'status' });
+  const file = h('input', { type: 'file', id, accept: 'image/*', multiple: true, onchange: async () => {
+    const picked = [...file.files], room = picked.slice(0, MAX_PHOTOS - ids.length);
+    file.value = '';
+    hint.textContent = room.length < picked.length ? `Paling banyak ${MAX_PHOTOS} foto per catatan.` : '';
+    for (const one of room) {
+      try { const key = crypto.randomUUID(); shots.set(key, await shrink(one, 1280)); ids.push(key); } catch { hint.textContent = 'Foto tidak bisa dibuka. Pakai file JPG atau PNG.'; }
+    }
+    if (input.form) input.form.dirty = true;
+    show();
+  } });
+  const pick = h('label', { className: 'upload' }, icon('photo'), label, file);
+  const show = () => {
+    input.value = JSON.stringify(ids);
+    pick.hidden = ids.length >= MAX_PHOTOS;
+    // Foto saja sudah cukup: judulnya diisi tanggal hari ini.
+    const title = input.form?.elements.title;
+    if (title) { title.required = !ids.length; title.placeholder = ids.length ? photoTitle() : 'Judul catatan'; }
+    album.replaceChildren(...ids.map((key, n) => {
+      const remove = h('button', { type: 'button', 'aria-label': `Hapus foto ${n + 1}`, onclick: () => { ids = ids.filter(k => k !== key); input.form.dirty = true; show(); } }, icon('close'));
+      return h('span', { className: 'shot' }, photo(key), remove);
+    }), pick);
+  };
+  show();
+  queueMicrotask(show); // judulnya baru ada setelah formulirnya terpasang
+  return h('div', { className: 'field' }, album, hint, input);
+}
+const photoTitle = () => `Foto ${new Date().toLocaleDateString('id', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 const safeCover = v => /^data:image\/jpeg;base64,/.test(v ?? '') && v;
 function field([name, label, opt], value = '') {
-  const id = `f-${name}`, { area, options, secret, labels, check, cover, more, ...rest } = opt;
+  const id = `f-${name}`, { area, options, secret, labels, check, cover, photos, more, ...rest } = opt;
   const base = { id, name, autocomplete: 'off', ...rest };
+  if (photos) return photoField(id, name, label, value);
   if (cover) return coverField(id, name, label, value);
   if (check) return h('label', { className: 'check' }, h('input', { id, name, type: 'checkbox', checked: !!value }), icon(check), label);
   if (area) return h('div', { className: 'field' }, h('label', { htmlFor: id }, label), h('textarea', { ...base, rows: area, value }));
@@ -325,8 +370,8 @@ function field([name, label, opt], value = '') {
   const input = h('input', { ...base, ...(secret && { type: 'password', autocomplete: 'new-password' }), value });
   const [show, reveal] = secret ? peek(input) : [];
   return h('div', { className: 'field' }, h('label', { htmlFor: id }, label),
-    secret ? h('div', { className: 'join' }, input, show, btn('Buat acak', () => {
-      if (input.value && !confirm('Ganti password di kolom ini dengan yang baru?')) return;
+    secret ? h('div', { className: 'join' }, input, show, btn('Buat acak', async () => {
+      if (input.value && !await ask('Ganti password di kolom ini dengan yang baru?', 'Ganti')) return;
       input.value = randomPassword(); input.form.dirty = true; reveal(true);
     })) : input);
 }
@@ -353,16 +398,24 @@ function openDialog(title, body, submitText, onsubmit, { extra, secret } = {}) {
   dialog.replaceChildren(form);
   dialog.showModal();
 }
-function closeDialog() {
-  if (dialog.querySelector('form')?.dirty && !confirm('Buang perubahan yang belum disimpan?')) return;
+async function closeDialog() {
+  if (dialog.querySelector('form')?.dirty && !await ask('Buang perubahan yang belum disimpan?', 'Buang')) return;
   dialog.close();
 }
+// Pertanyaan ya atau tidak, di atas dialog yang sedang terbuka.
+const ask = (text, yes) => new Promise(done => {
+  const box = h('dialog', { className: 'ask', 'aria-label': text }, h('p', null, text), h('div', { className: 'actions' },
+    btn('Batal', () => box.close(), { className: 'quiet end' }), btn(yes, () => box.close('ya'), { className: 'main' })));
+  box.addEventListener('close', () => { done(box.returnValue === 'ya'); setTimeout(() => box.remove(), 200); });
+  document.body.append(box);
+  box.showModal();
+});
 dialog.addEventListener('cancel', e => { e.preventDefault(); closeDialog(); });
 // Event close datang terlambat: jangan kosongkan dialog yang sudah dibuka lagi.
 dialog.addEventListener('close', () => {
   if (dialog.open) return;
   document.body.append($('toast'));
-  dialog.replaceChildren();
+  setTimeout(() => { if (!dialog.open) dialog.replaceChildren(); }, calm() ? 0 : 200); // isinya ikut memudar, baru dibuang
   if (document.activeElement === document.body) focusKey(returnTo); // tombol asalnya sudah digambar ulang
 });
 
@@ -388,8 +441,12 @@ function edit(type, item, preset, draft = !!preset) {
   const draw = list => list.map(f => field(f, source[f[0]] ?? '')), rest = fields.filter(f => f[2].more);
   const more = rest.length > 0 && h('details', { open: !!item || draft }, h('summary', null, `${rest.map(f => f[1].split(',')[0]).join(', ')}`), h('div', { className: 'more-fields' }, draw(rest)));
   more && more.addEventListener('invalid', () => { more.open = true; }, true); // kolom yang salah tidak boleh tersembunyi
-  openDialog(item ? `Ubah ${name}` : `Tambah ${name}`, [...draw(fields.filter(f => !f[2].more)), more], 'Simpan', values => {
+  openDialog(item ? `Ubah ${name}` : `Tambah ${name}`, [...draw(fields.filter(f => !f[2].more)), more], 'Simpan', async values => {
     values.title = values.title.trim();
+    if (type === 'note') {
+      values.photos = JSON.parse(values.photos);
+      if (values.photos.length) values.title ||= photoTitle();
+    }
     if (!values.title) throw new Error('Isi namanya dulu.');
     // Yang baru dibuat langsung terlihat: catatan ada di halaman pertama, komik di urutan abjadnya.
     if (!item && type in find) find[type] = '';
@@ -411,6 +468,7 @@ function edit(type, item, preset, draft = !!preset) {
     }
     for (const k of ['chapter', 'total']) if (k in values) values[k] = values[k] === '' ? null : Number(values[k]);
     if ('url' in values && (values.url = safeUrl(values.url)) === null) throw new Error('Tautan tidak valid. Contoh: contoh.com/halaman');
+    if (values.photos?.length) await keepPhotos(values.photos); // fotonya harus sudah aman sebelum catatannya menunjuk ke sana
     if (!item) part = type === 'comic' && !localStorage.getItem(SORT) ? Math.floor(of(type).filter(c => (!filter.comic || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE.comic) : 0;
     put(item ?? { type }, values);
   }, {
@@ -447,21 +505,23 @@ function opener(type, i, sub) {
 const visit = i => safeUrl(i.url ?? '') && h('a', { href: safeUrl(i.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Buka ${i.title}` }, 'Buka');
 
 const setStill = () => document.documentElement.toggleAttribute('data-still', !!localStorage.getItem(STILL));
-function cheer() {
-  if (!localStorage.getItem(STILL)) view.querySelector('header')?.classList.add('cheer');
+// Rubah bereaksi sekali: arrive saat halaman dibuka, nod saat ada kemajuan, cheer saat semuanya selesai.
+function react(how) {
+  if (!localStorage.getItem(STILL)) view.querySelector('header')?.classList.add(how);
 }
+const cheer = () => react('cheer');
 // Datanya langsung tersimpan. Hanya gambar ulangnya yang menunggu centang selesai bergerak, jadi baris tidak melompat di bawah jari.
 let tickTimer, waiting = false;
 function ticked(li, save, last) {
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  waiting = !calm;
+  const still = calm();
+  waiting = !still;
   try { save(); } finally { waiting = false; }
-  if (calm) return last && cheer();
+  if (still) return last && cheer();
   const title = li.querySelector('.title');
   title.replaceChildren(h('span', null, title.textContent));
   li.classList.add('ticked');
   clearTimeout(tickTimer);
-  tickTimer = setTimeout(() => { if (li.isConnected) { render(); if (last) cheer(); } }, 650);
+  tickTimer = setTimeout(() => { if (li.isConnected) { render(); react(last ? 'cheer' : 'nod'); } }, 340);
 }
 function finish(i, done, li) {
   // Dicentang sebelum waktunya, jadwalnya akan terus melompat maju dan tugasnya hilang dari Hari ini.
@@ -484,8 +544,25 @@ function finish(i, done, li) {
 function read(i) {
   const next = nextChapter(i);
   put(i, next);
-  if (next.status === 'Tamat') cheer();
+  react(next.status === 'Tamat' ? 'cheer' : 'nod');
+  turnPage(i, next.chapter);
   toast(`${i.title}: chapter ${next.chapter}${next.status === 'Tamat' ? ', tamat' : ''}.`, 'Urungkan', () => put(i));
+}
+
+// Sampul terangkat, angkanya bergulir, dan garis kemajuannya memanjang dari tempat terakhir.
+function turnPage(old, chapter) {
+  const open = view.querySelector(`.comic [data-k="${CSS.escape(`o${old.id}`)}"]`), time = { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)' };
+  if (!open || calm()) return;
+  open.querySelector('.cover').animate([{}, { transform: 'translateY(-6px) rotate(-1.5deg)', offset: .4 }, {}], time);
+  const number = open.querySelector('.sub b'), bar = open.querySelector('.bar i');
+  if (number && old.chapter) {
+    const was = h('i', { 'aria-hidden': 'true' }, String(old.chapter)), now = h('span', null, String(chapter));
+    number.className = 'roll';
+    number.replaceChildren(was, now);
+    was.animate([{}, { transform: 'translateY(-100%)' }], time).onfinish = () => number.replaceChildren(String(chapter));
+    now.animate([{ transform: 'translateY(100%)' }, {}], time);
+  }
+  bar?.animate([{ transform: `scaleX(${Math.min(1, (old.chapter || 0) / old.total)})` }, {}], time);
 }
 
 // Tahan (jari atau mouse), klik kanan, atau tombol menu di keyboard.
@@ -517,6 +594,7 @@ function readNote(note) {
     note.label && h('span', { className: 'tag' }, note.label),
     h('h2', { id: 'dialog-title', tabIndex: -1, autofocus: true }, note.title), // fokus di atas, supaya catatan panjang tidak langsung tergulir ke tombolnya
     isList(note.body) ? checklist(note) : note.body && h('p', null, note.body),
+    note.photos?.length > 0 && h('div', { className: 'photos' }, note.photos.map((key, n) => photo(key, `Foto ${n + 1} dari ${note.photos.length}`))),
     h('div', { className: 'actions' }, listButton(note), btn('Tutup', () => dialog.close(), { className: 'quiet end' }),
       btn('Ubah', () => { dialog.close(); edit('note', latest(note)); }, { className: 'main' }))));
   returnTo = `o${note.id}`;
@@ -575,7 +653,11 @@ function itemMenu(note, from = `o${note.id}`) {
 }
 
 const withBar = (i, b) => {
-  if (i.chapter && i.total) b.append(h('progress', { max: i.total, value: i.chapter, 'aria-hidden': 'true' })); // angkanya sudah tertulis di atasnya
+  if (i.chapter && i.total) {
+    const fill = h('i');
+    fill.style.transform = `scaleX(${Math.min(1, i.chapter / i.total)})`;
+    b.append(h('span', { className: 'bar', 'aria-hidden': 'true' }, fill)); // angkanya sudah tertulis di atasnya
+  }
   return b;
 };
 // Dihitung di perangkat ini saja, saat bagian Password terbuka.
@@ -590,9 +672,29 @@ const withWarning = (i, b) => {
 };
 // Warna dan motif tetap untuk judul yang sama, jadi tiap komik dan akun mudah dikenali.
 const hash = text => { const n = [...text].reduce((n, c) => Math.imul(n ^ c.codePointAt(0), 16777619), 2166136261); return (n ^ n >>> 15) >>> 0; };
+const COLORS = 10, MOTIFS = 8;
+// Dihitung untuk seluruh rak menurut abjad: enam sampul berurutan tidak pernah sewarna, dan pasangan warna dengan motif baru terulang setelah hampir semuanya terpakai.
+function looks() {
+  const seen = new Set(), last = [], out = new Map();
+  for (const i of of('comic').sort(byName)) {
+    const n = hash(i.title);
+    let look, spare;
+    for (let k = 0; k < COLORS * MOTIFS && !look; k++) {
+      const c = (n + k) % COLORS, m = ((n >>> 5) + Math.floor(k / COLORS)) % MOTIFS;
+      if (last.includes(c)) continue;
+      if (seen.has(c * MOTIFS + m)) spare ??= [c, m]; else look = [c, m];
+    }
+    look ??= spare;
+    seen.add(look[0] * MOTIFS + look[1]);
+    if (last.push(look[0]) > 5) last.shift();
+    out.set(i.id, look);
+  }
+  return out;
+}
+let shelfLooks = new Map();
 function comicCover(i) {
-  const image = safeCover(i.cover), n = hash(i.title), longest = Math.max(...i.title.split(/\s/).map(w => w.length));
-  return h('span', { className: 'cover', 'data-c': image ? 'photo' : n % 6, 'data-m': image ? null : (n >>> 5) % 4 },
+  const image = safeCover(i.cover), [color, motif] = shelfLooks.get(i.id) ?? [0, 0], longest = Math.max(...i.title.split(/\s/).map(w => w.length));
+  return h('span', { className: 'cover', 'data-c': image ? 'photo' : color, 'data-m': image ? null : motif },
     image && h('img', { src: image, alt: '' }),
     h('span', { className: `title${longest > 10 || i.title.length > 32 ? ' tiny' : longest > 7 || i.title.length > 18 ? ' small' : ''}` }, i.title),
     i.status !== 'Dibaca' && h('span', { className: 'state' }, i.status));
@@ -625,13 +727,19 @@ const rows = {
       b.classList.add('receipt');
       b.append(h('span', { className: 'tally' }, `${ticks} dari ${lines.length} beres`));
     }
+    else if (SHAPES.includes(i.label?.toLowerCase())) b.dataset.shape = i.label.toLowerCase();
     if (i.label) b.prepend(h('span', { className: 'tag' }, i.label));
+    if (i.photos?.length) b.prepend(h('span', { className: 'thumb' }, photo(i.photos[0]), i.photos.length > 1 && h('span', null, `+${i.photos.length - 1}`)));
     if (i.pinned) b.append(h('span', { className: 'pin', role: 'img', 'aria-label': 'Disematkan' }, icon('pin')));
     return h('li', null, b);
   },
 };
+const SHAPES = ['ide', 'resep', 'info', 'penting']; // jenis yang kartunya punya bentuk sendiri
 const tint = label => label ? data.labels.indexOf(label) % 8 : 'none';
-const list = (type, items) => h('ul', { className: { note: 'notes', comic: 'shelf' }[type] ?? 'list' }, items.map(rows[type]));
+function list(type, items) {
+  if (type === 'comic') shelfLooks = looks();
+  return h('ul', { className: { note: 'notes', comic: 'shelf' }[type] ?? 'list' }, items.map(rows[type]));
+}
 // Daftar tugas yang panjang dipotong dulu, supaya halamannya tetap cepat di HP lambat.
 const FIRST = 20, whole = new Set();
 const some = (title, type, items) => type !== 'task' || items.length <= FIRST + 5 || whole.has(title) ? list(type, items)
@@ -725,17 +833,29 @@ function quickAdd(due) {
 }
 
 function move(el, from, duration, options) {
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([from, { opacity: 1, transform: 'none' }], { duration, easing: 'cubic-bezier(.2, .8, .2, 1)', ...options });
+  if (!calm()) el.animate([from, { opacity: 1, transform: 'none' }], { duration, easing: 'cubic-bezier(.2, .8, .2, 1)', ...options });
 }
-const places = () => new Map([...view.querySelectorAll('li > .open')].map(b => [b.dataset.k, b.parentElement.getBoundingClientRect()]));
+const places = () => new Map([...view.querySelectorAll('li > .open')].map(b => [b.dataset.k, { li: b.parentElement, at: b.parentElement.getBoundingClientRect() }]));
+const offscreen = box => box.top > innerHeight || box.bottom < 0 || !box.height;
 // Baris yang bergeser meluncur ke tempat barunya, baris baru muncul perlahan.
 function settle(before) {
-  for (const [k, now] of places()) {
-    const old = before.get(k), li = view.querySelector(`li > [data-k="${CSS.escape(k)}"]`).parentElement;
-    if (now.top > innerHeight || now.bottom < 0) continue;
+  const after = places(), gone = [...before].filter(([k, { at }]) => !after.has(k) && !offscreen(at));
+  if (gone.length === 1) leave(gone[0][1]);
+  for (const [k, { li, at: now }] of after) {
+    const old = before.get(k)?.at;
+    if (offscreen(now)) continue;
     if (!old) move(li, { opacity: 0 }, 240);
     else if (old.top !== now.top || old.left !== now.left) move(li, { transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)` }, 240);
   }
+}
+
+// Satu baris yang dihapus atau selesai memudar di tempatnya. Banyak sekaligus, misalnya saat menyaring, langsung diganti.
+function leave({ li, at }) {
+  if (calm()) return;
+  const ghost = h('ul', { className: `ghost ${li.parentElement.className}`, inert: true, 'aria-hidden': 'true' }, li);
+  Object.assign(ghost.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, display: 'block', padding: 0, margin: 0 });
+  document.body.append(ghost);
+  ghost.animate([{}, { opacity: 0, transform: 'scale(.96)' }], { duration: 180, easing: 'ease-in' }).onfinish = () => ghost.remove();
 }
 
 // Laci hari bergeser ke hari yang dipilih, lalu isinya menyusul dari arah yang sama.
@@ -863,6 +983,7 @@ const pages = {
         btn('Simpan backup', backup, { className: 'main' }), btn('Gabungkan backup', importBackup)),
       server.available && panel('sync', 'Sinkron', link ? syncNote ? h('b', { className: 'error', role: 'status' }, syncNote) : link.at ? `Terakhir ${new Date(link.at).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Terhubung' : 'Belum terhubung',
         h('p', null, link ? `Terhubung sebagai ${link.email}.` : 'HP dan PC memakai data yang sama. Semua isinya dienkripsi di perangkat ini dulu, jadi server tidak bisa membacanya.'),
+        link && photoNote && h('p', { className: 'error' }, photoNote),
         btn(link ? 'Hubungkan lagi' : 'Hubungkan', connect, { className: link ? '' : 'main' }), link && btn('Putuskan', disconnect)),
       'showSaveFilePicker' in window && panel('auto', 'Backup otomatis', autoFile ? autoIssue ? h('b', { className: 'error' }, 'Perlu diizinkan lagi') : `Aktif, ke ${autoFile.name}` : 'Mati',
         h('p', null, autoFile ? `Laci memperbarui ${autoFile.name} setiap ada perubahan selama bagian Password terbuka.` : 'Pilih satu file baru, lalu Laci memperbaruinya sendiri selama bagian Password terbuka. Saat terkunci, Laci tidak bisa mengenkripsi filenya.'),
@@ -876,13 +997,19 @@ const pages = {
       panel('master', 'Master password', !localStorage.getItem(STORE) ? 'Belum dibuat' : lock ? 'Terbuka' : 'Terkunci',
         h('p', null, 'Hanya bagian Password yang dikunci dan dienkripsi. Bagian itu terkunci sendiri setelah 5 menit tanpa aktivitas. Master password yang lupa tidak bisa dipulihkan.'),
         lock ? btn('Ganti master password', changePassword) : btn('Buka bagian Password', () => go('password'))),
-      panel('look', 'Tampilan', localStorage.getItem(STILL) ? 'Rubah diam' : 'Rubah bergerak',
-        h('p', null, 'Warna terang atau gelap mengikuti pengaturan perangkat.'),
+      panel('look', 'Tampilan', `${THEMES.find(([v]) => v === (localStorage.getItem(THEME) ?? ''))[1]}, ${localStorage.getItem(STILL) ? 'rubah diam' : 'rubah bergerak'}`,
+        h('div', { className: 'chips', role: 'group', 'aria-label': 'Tema' }, THEMES.map(([value, text]) => btn(text, () => setTheme(value), { 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` }))),
         h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
           onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); render(); } }), 'Rubah dan bintang bergerak'),
         h('p', null, 'Gerakan rubah berbeda di setiap bagian. Rubah melompat saat semua tugas hari ini selesai.'))),
   ] },
 };
+const THEMES = [['', 'Ikut perangkat'], ['terang', 'Terang'], ['gelap', 'Gelap']];
+function setTheme(value) {
+  if (value) localStorage.setItem(THEME, value); else localStorage.removeItem(THEME);
+  const change = () => { applyTheme(); render(); };
+  if (document.startViewTransition && !calm()) document.startViewTransition(change); else change();
+}
 // Satu baris per hal: judul dan keadaannya terlihat, penjelasannya dibuka jika perlu. Hanya satu yang terbuka.
 let panelOpen = '';
 const panel = (key, title, state, ...body) => h('details', { className: 'setting', name: 'atur', open: panelOpen === key, ontoggle: e => { if (e.target.open) panelOpen = key; else if (panelOpen === key) panelOpen = ''; } },
@@ -932,6 +1059,7 @@ function show(name) {
   whole.clear();
   page = name; day = part = 0; readOrder = null; search.value = find.task = find.comic = find.note = find.password = '';
   render();
+  react('arrive');
   scrollTo(0, 0);
   if (side) for (const el of view.querySelectorAll(':scope > :not(header, .find)')) move(el, { opacity: 0, transform: `translate${axis}(${side * 28}px)` }, 280);
 }
@@ -949,7 +1077,8 @@ addEventListener('scroll', () => {
 }, { passive: true });
 // Tombol Kembali di HP: tutup formulir dulu, lalu ke bagian sebelumnya, bukan keluar dari Laci.
 addEventListener('popstate', e => {
-  if (dialog.open) { history.pushState({ page }, ''); return closeDialog(); }
+  const asking = document.querySelector('.ask[open]');
+  if (asking || dialog.open) { history.pushState({ page }, ''); return asking ? asking.close() : closeDialog(); }
   show(e.state?.page ?? 'today');
 });
 
@@ -969,7 +1098,7 @@ async function backup() {
   if (needLock()) return;
   if (!await save()) return;
   const lastBackup = Date.now();
-  download(await seal(merge({ ...data, lastBackup }, vault), lock), 'application/json', `laci-backup-${today()}.json`);
+  download(await backupOf(lastBackup), 'application/json', `laci-backup-${today()}.json`);
   data.lastBackup = lastBackup;
   save();
   toast('Backup dibuat. Simpan filenya di luar perangkat ini.');
@@ -977,16 +1106,55 @@ async function backup() {
 // Backup otomatis ke satu file. Izin filenya hanya bisa disimpan di IndexedDB, bukan localStorage.
 const WRITE = { mode: 'readwrite' };
 let autoFile, autoIssue = false;
-const autoStore = (mode, run) => new Promise((resolve, reject) => {
-  const open = indexedDB.open('laci', 1);
-  open.onupgradeneeded = () => open.result.createObjectStore('file');
+const autoStore = (mode, run, name = 'file') => new Promise((resolve, reject) => {
+  const open = indexedDB.open('laci', 2);
+  open.onupgradeneeded = () => { for (const s of ['file', 'photo']) if (!open.result.objectStoreNames.contains(s)) open.result.createObjectStore(s); };
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const db = open.result, tx = db.transaction('file', mode), request = run(tx.objectStore('file'));
+    const db = open.result, tx = db.transaction(name, mode), request = run(tx.objectStore(name));
     tx.oncomplete = () => { db.close(); resolve(request.result); };
     tx.onabort = () => { db.close(); reject(tx.error); };
   };
 });
+// Foto disimpan di IndexedDB karena localStorage hanya memuat sekitar 5 MB. Kuncinya nomor foto yang tertulis di catatan.
+const shots = new Map(); // yang sudah dibaca atau baru dipilih
+const photoStore = (mode, run) => autoStore(mode, run, 'photo');
+const usedPhotos = () => new Set(data.items.flatMap(i => i.photos ?? []));
+async function readPhoto(id) {
+  if (!shots.has(id)) { const src = safeCover(await photoStore('readonly', s => s.get(id))); if (src) shots.set(id, src); }
+  return shots.get(id);
+}
+async function keepPhotos(ids) {
+  try { for (const id of ids) if (shots.has(id)) await photoStore('readwrite', s => s.put(shots.get(id), id)); }
+  catch (e) { console.error(e); throw new Error('Foto belum tersimpan. Penyimpanan perangkat mungkin penuh.'); }
+}
+function photo(id, alt = '') {
+  const img = h('img', { alt });
+  if (shots.has(id)) img.src = shots.get(id);
+  else readPhoto(id).catch(console.error).then(src => { if (src) img.src = src; else img.replaceWith(h('span', { className: 'missing' }, 'Foto belum ada di perangkat ini.')); });
+  return img;
+}
+// Isi file backup: semua bagian beserta fotonya.
+// shortcut: seluruh foto ditulis ulang setiap backup, jadi mulai lambat di atas kira-kira 100 foto. Pisahkan file fotonya jika itu terjadi.
+async function backupOf(lastBackup) {
+  const key = lock, photos = {};
+  for (const id of usedPhotos()) { const src = await readPhoto(id); if (src) photos[id] = src; }
+  return seal({ ...merge({ ...data, lastBackup }, vault), photos }, key);
+}
+async function restorePhotos(photos = {}) {
+  const good = Object.entries(photos).filter(([, src]) => safeCover(src));
+  for (const [id, src] of good) shots.set(id, src);
+  await keepPhotos(good.map(([id]) => id));
+}
+// Foto yang tidak dipakai catatan mana pun baru dibuang setelah 7 hari, supaya Urungkan dan tab lain tetap aman.
+async function tidyPhotos() {
+  const used = usedPhotos(), old = await autoStore('readonly', s => s.get('lepas')) ?? {}, loose = {};
+  for (const id of await photoStore('readonly', s => s.getAllKeys())) {
+    if (used.has(id)) continue;
+    if (Date.now() - (loose[id] = old[id] ?? Date.now()) > 7 * DAY) { await photoStore('readwrite', s => s.delete(id)); delete loose[id]; }
+  }
+  await autoStore('readwrite', s => s.put(loose, 'lepas'));
+}
 // Dipanggil dari antrean simpan. Kegagalannya tidak boleh dianggap gagal menyimpan data.
 async function writeAuto() {
   if (!autoFile) return;
@@ -994,7 +1162,7 @@ async function writeAuto() {
   try {
     if (await autoFile.queryPermission(WRITE) !== 'granted') { autoIssue = true; return; } // izinnya diminta oleh askAuto
     const lastBackup = Date.now(), out = await autoFile.createWritable(); // file lama baru diganti setelah close berhasil
-    await out.write(await seal(merge({ ...data, lastBackup }, vault), lock));
+    await out.write(await backupOf(lastBackup));
     await out.close();
     autoIssue = false;
     data = merge({ ...data, lastBackup }, JSON.parse(localStorage.getItem(OPEN)) ?? emptyData());
@@ -1075,6 +1243,7 @@ function importBackup() {
     const opened = await openVault(await v.file.text(), v.old);
     // Tanpa pemeriksaan ini, brankas yang dibuat tab lain bisa tertimpa.
     if (!lock && localStorage.getItem(STORE)) throw new Error('Buka bagian Password dulu, lalu ulangi.');
+    await restorePhotos(opened.data.photos);
     lock ??= opened.lock; // belum ada brankas: pakai master password dari backup
     absorb(opened.data);
     if (!await save()) throw new Error('Data sudah digabung tetapi belum tersimpan.');
@@ -1103,7 +1272,7 @@ function changePassword() {
 }
 
 // ---------- sinkron ----------
-let link = server.available ? JSON.parse(localStorage.getItem(LINK)) : null, syncNote = '', syncTimer;
+let link = server.available ? JSON.parse(localStorage.getItem(LINK)) : null, syncNote = '', photoNote = '', syncTimer;
 const ivOf = text => text ? parseFile(text).iv : null;
 function writeLink(changes) {
   const now = JSON.parse(localStorage.getItem(LINK));
@@ -1129,9 +1298,11 @@ async function sync() {
     link = JSON.parse(localStorage.getItem(LINK));
     if (!link) return;
     try {
+      const there = await server.photoIds(await access()); // sebelum catatannya diambil: foto yang ada di daftar ini pasti sudah punya catatan
       const blocked = await exchange();
       syncNote = !blocked ? '' : lock ? 'Master password diganti di perangkat lain. Hubungkan lagi dengan master password yang baru.' : 'Password belum tersinkron. Buka bagian Password sekali.';
       if (!blocked) writeLink({ at: Date.now() });
+      await exchangePhotos(there);
     } catch (e) {
       const offline = e instanceof TypeError || e.name === 'TimeoutError' || e.status >= 500;
       if (!offline) console.error(e);
@@ -1162,6 +1333,26 @@ async function exchange() {
     return blocked;
   }
   throw new Error('Perangkat lain sedang menyimpan. Dicoba lagi otomatis.');
+}
+// Catatannya selalu dikirim lebih dulu, fotonya menyusul. Sepuluh foto per putaran supaya sinkron lain tidak lama menunggu.
+async function exchangePhotos(there) {
+  const used = usedPhotos();
+  photoNote = there || !used.size ? '' : 'Foto belum ikut tersinkron, karena tempatnya di server belum dibuat.';
+  if (!there || !link) return;
+  const here = new Set(await photoStore('readonly', s => s.getAllKeys())), key = await syncLock(link.key), stored = new Set(there);
+  const up = [...used].filter(id => here.has(id) && !stored.has(id)), down = [...used].filter(id => !here.has(id) && stored.has(id)), gone = there.filter(id => !used.has(id));
+  for (const id of up.slice(0, 10)) await server.addPhoto(await access(), id, await seal({ id, src: await readPhoto(id) }, key));
+  for (const id of down.slice(0, 10)) {
+    const box = await server.photo(await access(), id);
+    if (!box) continue; // baru saja dihapus perangkat lain
+    const got = await openWithKey(box, key.key);
+    if (got.id !== id || !safeCover(got.src)) throw new Error('Foto dari server rusak.');
+    shots.set(id, got.src);
+    await keepPhotos([id]);
+  }
+  if (gone.length) await server.dropPhotos(await access(), gone.slice(0, 100));
+  if (down.length && !dialog.open) render();
+  if (up.length > 10 || down.length > 10) syncSoon();
 }
 // link.iv menandai brankas terakhir yang sama di kedua sisi, jadi terlihat sisi mana yang berubah tanpa membukanya.
 async function exchangeVault(row, patch) {
@@ -1224,8 +1415,8 @@ function connect() {
     toast(syncNote || 'Terhubung. Data tersinkron otomatis.');
   }, { secret: true });
 }
-function disconnect() {
-  if (!confirm('Putuskan sinkron di perangkat ini? Data di sini dan di server tidak dihapus.')) return;
+async function disconnect() {
+  if (!await ask('Putuskan sinkron di perangkat ini? Data di sini dan di server tidak dihapus.', 'Putuskan')) return;
   server.logout(link.access).catch(() => {}); // tanpa internet pun tetap diputuskan di sini
   localStorage.removeItem(LINK); localStorage.removeItem(DIRTY);
   link = null; syncNote = '';
@@ -1283,6 +1474,7 @@ if ('showSaveFilePicker' in window) autoStore('readonly', s => s.get('auto')).th
 navigator.storage?.persist?.(); // minta browser tidak membuang data saat penyimpanan penuh
 setStill();
 sync();
+tidyPhotos().catch(console.error);
 if (location.hash.startsWith('#bagikan?')) {
   const shared = Object.fromEntries(new URLSearchParams(location.hash.slice(9)));
   page = 'comic';
@@ -1301,5 +1493,13 @@ function shortcut() {
 }
 addEventListener('hashchange', shortcut);
 shortcut();
-for (const pose of ['tugas', 'catatan', 'komik', 'password']) new Image().src = `rubah-${pose}.svg`; // siap sebelum halamannya dibuka
+// Bagian lain digambar sekali saat senggang, hampir tembus pandang di balik halaman, supaya kunjungan pertama ke sana tidak tersendat.
+const senggang = window.requestIdleCallback ?? (run => setTimeout(run, 500));
+const warm = names => senggang(() => {
+  const [name, ...rest] = names, stage = h('div', { className: 'warm', 'aria-hidden': 'true', inert: true });
+  stage.append(...pages[name].draw().filter(Boolean), h('img', { alt: '', src: `rubah-${{ task: 'tugas', note: 'catatan', comic: 'komik', password: 'password' }[name]}.svg#gerak` }));
+  document.body.append(stage);
+  setTimeout(() => { stage.remove(); if (rest.length) warm(rest); }, 250);
+});
+warm(['task', 'note', 'comic']);
 navigator.serviceWorker?.register('sw.js').catch(console.error);

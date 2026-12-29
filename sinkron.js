@@ -24,5 +24,15 @@ const ROW = '/rest/v1/laci';
 export const version = async token => (await call(`${ROW}?select=version`, { token }))[0]?.version;
 export const row = async token => (await call(`${ROW}?select=version,open,vault,keys`, { token }))[0];
 export const create = (token, values) => call(ROW, { method: 'POST', token, headers: { prefer: 'return=minimal' } }, values);
+// Foto catatan, satu baris per foto (supabase/foto.sql). Null jika tabelnya belum dibuat.
+// shortcut: server memberi paling banyak 1000 nomor sekali minta. Ambil per halaman jika fotonya sebanyak itu.
+const PHOTO = '/rest/v1/laci_foto';
+export async function photoIds(token) {
+  try { return (await call(`${PHOTO}?select=id`, { token })).map(r => r.id); }
+  catch (e) { if (e.status === 404) return null; throw e; }
+}
+export const photo = async (token, id) => (await call(`${PHOTO}?select=box&id=eq.${encodeURIComponent(id)}`, { token }))[0]?.box;
+export const addPhoto = (token, id, box) => call(PHOTO, { method: 'POST', token, headers: { prefer: 'return=minimal,resolution=ignore-duplicates' } }, { id, box });
+export const dropPhotos = (token, ids) => call(`${PHOTO}?id=in.(${ids.map(encodeURIComponent).join()})`, { method: 'DELETE', token });
 // Hanya berhasil jika tidak ada perangkat lain yang lebih dulu menulis.
 export const update = async (token, version, values) => (await call(`${ROW}?version=eq.${version}&select=version`, { method: 'PATCH', token, headers: { prefer: 'return=representation' } }, { ...values, version: version + 1 })).length === 1;

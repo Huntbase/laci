@@ -2,7 +2,12 @@
 export const ITERATIONS = 600000; // angka OWASP untuk PBKDF2-HMAC-SHA256
 const LIMIT = 10_000_000;
 
-const toB64 = bytes => btoa(Array.from(bytes, b => String.fromCharCode(b)).join(''));
+// Sepotong demi sepotong, karena backup berisi foto bisa puluhan MB.
+function toB64(bytes) {
+  let text = '';
+  for (let n = 0; n < bytes.length; n += 32768) text += String.fromCharCode(...bytes.subarray(n, n + 32768));
+  return btoa(text);
+}
 const fromB64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 
 export const emptyData = () => ({ items: [], deleted: {}, labels: [], lastBackup: 0 });

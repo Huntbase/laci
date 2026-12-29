@@ -3,16 +3,16 @@
   <style>
   .ekor{transform-origin:168px 238px}.kepala{transform-origin:122px 158px}.mata{transform-origin:122px 92px}
   :target .ekor{animation:ekor 1s ease-in-out infinite alternate}@keyframes ekor{from{transform:rotate(-5deg)}to{transform:rotate(9deg)}}
-  :target .kepala{animation:kepala 6s ease-in-out infinite}:target .mata{animation:mata 6s linear infinite}:target .senang{animation:senang 6s linear infinite}
-  @keyframes senang{0%,66%{opacity:0}66.1%,88%{opacity:1}88.1%,100%{opacity:0}}
-  @keyframes mata{0%,100%{transform:none}4%,33%{transform:translateY(4px)}39%,62%{transform:translateY(4px)}36%{transform:scaleY(.1)}66%{opacity:1;transform:none}66.1%,88%{opacity:0}88.1%{opacity:1;transform:none}}
-  @keyframes kepala{0%,100%{transform:none}8%,60%{transform:rotate(-5deg) translateY(3px)}70%,86%{transform:rotate(7deg)}}
+  :target .kepala{animation:kepala 15s ease-in-out infinite}:target .mata{animation:mata 15s linear infinite}:target .senang{animation:senang 15s linear infinite}
+  @keyframes senang{0%,26.4%{opacity:0}26.44%,35.2%{opacity:1}35.24%,40%,100%{opacity:0}}
+  @keyframes mata{70%,72%{opacity:1;transform:none}71%{opacity:1;transform:scaleY(.1)}0%,40%,100%{transform:none}1.6%,13.2%{transform:translateY(4px)}15.6%,24.8%{transform:translateY(4px)}14.4%{transform:scaleY(.1)}26.4%{opacity:1;transform:none}26.44%,35.2%{opacity:0}35.24%{opacity:1;transform:none}}
+  @keyframes kepala{0%,40%,100%{transform:none}3.2%,24%{transform:rotate(-5deg) translateY(3px)}28%,34.4%{transform:rotate(7deg)}}
   .satu,.dua,.tiga{stroke-dasharray:22}
-  :target .satu{animation:satu 6s linear infinite}:target .dua{animation:dua 6s linear infinite}:target .tiga{animation:tiga 6s linear infinite}
-  @keyframes satu{0%,12%{stroke-dashoffset:22;opacity:0}12.1%{opacity:1}18%,96%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
-  @keyframes dua{0%,32%{stroke-dashoffset:22;opacity:0}32.1%{opacity:1}38%,96%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
-  @keyframes tiga{0%,52%{stroke-dashoffset:22;opacity:0}52.1%{opacity:1}58%,96%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
-  :target .tangan{animation:tangan 6s ease-in-out infinite}@keyframes tangan{0%,64%,100%{transform:none}9%,20%{transform:translate(10px,-20px)}29%,40%{transform:translate(10px,1px)}49%,60%{transform:translate(10px,22px)}}
+  :target .satu{animation:satu 15s linear infinite}:target .dua{animation:dua 15s linear infinite}:target .tiga{animation:tiga 15s linear infinite}
+  @keyframes satu{0%,4.800000000000001%{stroke-dashoffset:22;opacity:0}4.84%{opacity:1}7.2%,96%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+  @keyframes dua{0%,12.8%{stroke-dashoffset:22;opacity:0}12.84%{opacity:1}15.2%,96%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+  @keyframes tiga{0%,20.8%{stroke-dashoffset:22;opacity:0}20.84%{opacity:1}23.2%,96%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+  :target .tangan{animation:tangan 15s ease-in-out infinite}@keyframes tangan{0%,25.6%,40%,100%{transform:none}3.6%,8%{transform:translate(10px,-20px)}11.6%,16%{transform:translate(10px,1px)}19.6%,24%{transform:translate(10px,22px)}}
   </style>
   <defs>
     <linearGradient id="o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9147"/><stop offset="1" stop-color="#ee5a1c"/></linearGradient>
