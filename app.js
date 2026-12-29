@@ -112,11 +112,14 @@ function put(item, changes) {
   if (next.label && !data.labels.includes(next.label)) data.labels.push(next.label);
   return save();
 }
-function remove(item) {
+function drop(item) {
   const box = boxOf(item.type);
   box.items = box.items.filter(i => i.id !== item.id);
   box.deleted[item.id] = Math.max(Date.now(), item.updated);
   save();
+}
+function remove(item) {
+  drop(item);
   toast(`"${item.title}" dihapus.`, 'Urungkan', () => {
     const { deleted } = boxOf(item.type), at = deleted[item.id];
     delete deleted[item.id];
@@ -176,19 +179,20 @@ async function copy(text, what, secret) {
 
 // ---------- formulir ----------
 const FORMS = {
-  task: { name: 'tugas', fields: [['title', 'Tugas', { required: true }], ['due', 'Tanggal', { type: 'date' }], ['repeat', 'Ulangi', { options: [ONCE, ...REPEATS] }], ['note', 'Keterangan', { area: 3 }]] },
+  task: { name: 'tugas', fields: [['title', 'Tugas', { required: true }], ['due', 'Tanggal', { type: 'date' }], ['repeat', 'Ulangi', { options: [ONCE, ...REPEATS], more: true }], ['note', 'Keterangan', { area: 3, more: true }]] },
   comic: { name: 'komik', fields: [
     ['title', 'Judul', { required: true }],
-    ['status', 'Status', { options: STATUS }],
     ['chapter', 'Chapter terakhir dibaca', { type: 'number', min: 0, step: 'any', inputMode: 'decimal' }],
-    ['total', 'Jumlah chapter, jika sudah tamat', { type: 'number', min: 1, step: 'any', inputMode: 'decimal' }],
-    ['url', 'Tautan baca', { inputMode: 'url' }]] },
+    ['cover', 'Gambar sampul', { cover: true }],
+    ['status', 'Status', { options: STATUS, more: true }],
+    ['total', 'Jumlah chapter, jika sudah tamat', { type: 'number', min: 1, step: 'any', inputMode: 'decimal', more: true }],
+    ['url', 'Tautan baca', { inputMode: 'url', more: true }]] },
   password: { name: 'password', fields: [
     ['title', 'Nama layanan', { required: true }],
     ['user', 'Email atau username', { autocapitalize: 'none', spellcheck: false }],
     ['secret', 'Password', { secret: true, required: true }],
-    ['url', 'Situs', { inputMode: 'url' }],
-    ['note', 'Keterangan', { area: 2 }]] },
+    ['url', 'Situs', { inputMode: 'url', more: true }],
+    ['note', 'Keterangan', { area: 2, more: true }]] },
   note: { name: 'catatan', fields: [
     ['label', 'Jenis catatan', { labels: true }],
     ['pinned', 'Sematkan', { check: 'pin' }],
@@ -207,16 +211,18 @@ function dateField({ id, name }, label, value) {
   const quick = [['Hari ini', today()], ['Besok', today(1)], ['7 hari lagi', today(7)], ['Tanpa tanggal', '']].map(([text, date]) =>
     btn(text, () => pick(date), { value: date }));
   const busy = new Set(of('task').filter(t => t.due && !t.done).map(t => t.due));
-  let cursor;
+  let cursor, guessed = '';
 
   const pick = date => {
     input.value = date;
+    input.dataset.picked = '1';
+    guessed = '';
     if (input.form) input.form.dirty = true;
     sync();
     show(false);
   };
   const sync = () => {
-    face.textContent = input.value ? longDate(input.value) : 'Pilih tanggal';
+    face.textContent = guessed || (input.value ? longDate(input.value) : 'Pilih tanggal');
     toggle.setAttribute('aria-label', `${label}: ${face.textContent}`);
     for (const b of quick) b.setAttribute('aria-pressed', String(b.value === input.value));
   };
@@ -256,6 +262,8 @@ function dateField({ id, name }, label, value) {
   };
   cal.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); show(false); } });
   sync();
+  // Tanggal yang terbaca dari judul langsung terlihat di sini, selama belum dipilih sendiri.
+  input.guess = (due, text) => { if (!input.dataset.picked) { input.value = due; guessed = text; sync(); } };
   return h('div', { className: 'field' }, h('label', { htmlFor: id }, label),
     h('div', { className: 'chips', role: 'group', 'aria-label': 'Pilihan cepat tanggal' }, quick), toggle, cal, input);
 }
@@ -278,9 +286,36 @@ function peek(input) {
   const reveal = on => { input.type = on ? 'text' : 'password'; button.textContent = on ? 'Tutup' : 'Lihat'; };
   return [button, reveal];
 }
+// Gambar dikecilkan di perangkat ini, karena ikut tersimpan dan tersinkron bersama komiknya.
+// shortcut: sekitar 15 KB per gambar, jadi penyimpanan browser penuh setelah kira-kira 250 sampul. Pindahkan ke IndexedDB jika itu terjadi.
+async function shrink(file) {
+  const image = await createImageBitmap(file), w = 240, height = 360, scale = Math.max(w / image.width, height / image.height);
+  const canvas = h('canvas', { width: w, height }), draw = canvas.getContext('2d');
+  draw.fillStyle = '#fff';
+  draw.fillRect(0, 0, w, height);
+  draw.drawImage(image, (w - image.width * scale) / 2, (height - image.height * scale) / 2, image.width * scale, image.height * scale);
+  image.close();
+  return canvas.toDataURL('image/jpeg', .75);
+}
+function coverField(id, name, label, value) {
+  const input = h('input', { type: 'hidden', name, value }), box = h('span', { className: 'preview' }), hint = h('p', { className: 'hint', role: 'status' });
+  const clear = btn('Hapus gambar', () => set(''), { className: 'quiet' });
+  const file = h('input', { type: 'file', id, accept: 'image/*', onchange: async () => {
+    if (!file.files[0]) return;
+    try { set(await shrink(file.files[0])); } catch { hint.textContent = 'Gambar tidak bisa dibuka. Pakai file JPG atau PNG.'; }
+    file.value = '';
+  } });
+  const set = v => { input.value = v; if (input.form) input.form.dirty = true; hint.textContent = ''; show(); };
+  const show = () => { box.replaceChildren(safeCover(input.value) ? h('img', { src: input.value, alt: '' }) : ''); clear.hidden = !input.value; };
+  show();
+  return h('div', { className: 'field' }, h('span', { className: 'name' }, label),
+    h('div', { className: 'pick' }, box, h('label', { className: 'upload' }, 'Pilih gambar', file), clear), hint, input);
+}
+const safeCover = v => /^data:image\/jpeg;base64,/.test(v ?? '') && v;
 function field([name, label, opt], value = '') {
-  const id = `f-${name}`, { area, options, secret, labels, check, ...rest } = opt;
+  const id = `f-${name}`, { area, options, secret, labels, check, cover, more, ...rest } = opt;
   const base = { id, name, autocomplete: 'off', ...rest };
+  if (cover) return coverField(id, name, label, value);
   if (check) return h('label', { className: 'check' }, h('input', { id, name, type: 'checkbox', checked: !!value }), icon(check), label);
   if (area) return h('div', { className: 'field' }, h('label', { htmlFor: id }, label), h('textarea', { ...base, rows: area, value }));
   if (options) return h('div', { className: 'field' }, h('label', { htmlFor: id }, label),
@@ -331,18 +366,40 @@ dialog.addEventListener('close', () => {
   if (document.activeElement === document.body) focusKey(returnTo); // tombol asalnya sudah digambar ulang
 });
 
-function edit(type, item, preset) {
+const spoken = (due, repeat, also = []) => `${[due, ...also].filter(Boolean).map(niceDate).join(' dan ')}${repeat ? `, ${repeat.toLowerCase()}` : ''}`;
+// Satu kalimat bisa berisi beberapa hari ("gym tiap senin kamis"): tiap hari menjadi tugasnya sendiri.
+function addTasks(title, base, extra = {}) {
+  const { due, also = [], ...read } = quickDate(title, today(), base), repeat = extra.repeat || read.repeat;
+  const made = [due, ...also].map(date => {
+    const item = { id: crypto.randomUUID(), type: 'task' }, start = date || (repeat ? today() : '');
+    put(item, { ...extra, title: read.title, due: start, ...(repeat && { repeat, anchor: start }) });
+    return item;
+  });
+  // Bisa salah menebak, jadi hasilnya selalu disebutkan dan bisa dibatalkan.
+  if (due !== base || also.length || read.repeat || read.title !== title) toast(`"${read.title}" dijadwalkan ${spoken(due || today(), repeat, also)}.`, 'Bukan tanggal', () => {
+    for (const item of made.slice(1)) drop(latest(item));
+    put(latest(made[0]), { title, due: base, repeat: extra.repeat ?? '' });
+  });
+}
+// draft: isinya sudah milik pengguna, jadi ditanya dulu sebelum dibuang.
+function edit(type, item, preset, draft = !!preset) {
   const { name, fields } = FORMS[type];
   const source = { ...(item ?? { type, status: 'Dibaca', label: filter.note }), ...preset };
-  openDialog(item ? `Ubah ${name}` : `Tambah ${name}`, fields.map(f => field(f, source[f[0]] ?? '')), 'Simpan', values => {
+  const draw = list => list.map(f => field(f, source[f[0]] ?? '')), rest = fields.filter(f => f[2].more);
+  const more = rest.length > 0 && h('details', { open: !!item || draft }, h('summary', null, `${rest.map(f => f[1].split(',')[0]).join(', ')}`), h('div', { className: 'more-fields' }, draw(rest)));
+  more && more.addEventListener('invalid', () => { more.open = true; }, true); // kolom yang salah tidak boleh tersembunyi
+  openDialog(item ? `Ubah ${name}` : `Tambah ${name}`, [...draw(fields.filter(f => !f[2].more)), more], 'Simpan', values => {
     values.title = values.title.trim();
     if (!values.title) throw new Error('Isi namanya dulu.');
+    // Yang baru dibuat langsung terlihat: catatan ada di halaman pertama, komik di urutan abjadnya.
+    if (!item && type in find) find[type] = '';
     if (type === 'note') {
       values.pinned = 'pinned' in values;
       if (isList(item?.body) && hasBox(values.body)) values.body = toList(values.body); // baris baru di daftar centang ikut mendapat kotak
     }
     if (type === 'task') {
       if (values.repeat === ONCE) values.repeat = '';
+      if (!item && !form.elements.due.dataset.picked) return addTasks(values.title, '', { note: values.note, repeat: values.repeat });
       if (values.repeat) values.due ||= today();
       values.anchor = item?.anchor && item.due === values.due ? item.anchor : values.due;
     }
@@ -354,8 +411,6 @@ function edit(type, item, preset) {
     }
     for (const k of ['chapter', 'total']) if (k in values) values[k] = values[k] === '' ? null : Number(values[k]);
     if ('url' in values && (values.url = safeUrl(values.url)) === null) throw new Error('Tautan tidak valid. Contoh: contoh.com/halaman');
-    // Yang baru dibuat langsung terlihat: catatan ada di halaman pertama, komik di urutan abjadnya.
-    if (!item && type in find) find[type] = '';
     if (!item) part = type === 'comic' && !localStorage.getItem(SORT) ? Math.floor(of(type).filter(c => (!filter.comic || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE.comic) : 0;
     put(item ?? { type }, values);
   }, {
@@ -364,7 +419,13 @@ function edit(type, item, preset) {
   });
   const form = dialog.querySelector('form');
   if (type === 'note') { form.className = 'note-form'; form.dataset.tint = formTint(source.label ?? ''); }
-  if (preset) form.dirty = true;
+  if (type === 'task' && !item) {
+    const { title, due } = form.elements;
+    title.placeholder = 'Misalnya: besok ulangan mtk';
+    title.oninput = () => { const r = quickDate(title.value, today(), ''); due.guess(r.due, r.due || r.repeat ? spoken(r.due || today(), r.repeat, r.also) : ''); };
+    title.oninput();
+  }
+  if (draft) form.dirty = true;
 }
 // Halaman yang dibagikan dari browser. Komik yang sudah ada diperbarui, bukan digandakan.
 function openShared(shared) {
@@ -518,23 +579,39 @@ const withBar = (i, b) => {
   return b;
 };
 // Dihitung di perangkat ini saja, saat bagian Password terbuka.
-const withWarning = (i, b) => {
+const weakness = i => {
   const twin = vault.items.find(o => o.id !== i.id && o.type === 'password' && o.secret === i.secret);
-  const text = twin ? `Sama dengan password ${twin.title}` : i.secret?.length < 12 ? 'Terlalu pendek, kurang dari 12 karakter' : '';
+  return twin ? `Sama dengan password ${twin.title}` : i.secret?.length < 12 ? 'Terlalu pendek, kurang dari 12 karakter' : '';
+};
+const withWarning = (i, b) => {
+  const text = weakness(i);
   if (text) b.append(h('span', { className: 'sub late' }, text));
   return b;
 };
+// Warna dan motif tetap untuk judul yang sama, jadi tiap komik dan akun mudah dikenali.
+const hash = text => { const n = [...text].reduce((n, c) => Math.imul(n ^ c.codePointAt(0), 16777619), 2166136261); return (n ^ n >>> 15) >>> 0; };
+function comicCover(i) {
+  const image = safeCover(i.cover), n = hash(i.title), longest = Math.max(...i.title.split(/\s/).map(w => w.length));
+  return h('span', { className: 'cover', 'data-c': image ? 'photo' : n % 6, 'data-m': image ? null : (n >>> 5) % 4 },
+    image && h('img', { src: image, alt: '' }),
+    h('span', { className: `title${longest > 10 || i.title.length > 32 ? ' tiny' : longest > 7 || i.title.length > 18 ? ' small' : ''}` }, i.title),
+    i.status !== 'Dibaca' && h('span', { className: 'state' }, i.status));
+}
 const rows = {
   task: i => h('li', { className: i.done ? 'row done' : 'row' },
     h('label', { className: 'tick' }, h('input', { type: 'checkbox', checked: !!i.done, 'aria-label': `Selesai: ${i.title}`, 'data-k': `c${i.id}`, onchange: e => finish(i, e.target.checked, e.target.closest('li')) })),
     opener('task', i, [i.repeat, i.note].filter(Boolean).join('. ')),
     i.due && (search.value.trim() || i.due !== today(page === 'today' ? day : 0)) && h('span', { className: !i.done && i.due < today() ? 'when late' : 'when' }, i.due === today() ? 'Hari ini' : page === 'today' && !i.done && i.due < today() ? `Terlambat ${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari` : niceDate(i.due)),
     !i.done && h('button', { type: 'button', className: 'quiet more', 'aria-label': `Pilihan untuk ${i.title}`, 'data-k': `m${i.id}`, onclick: () => itemMenu(i, `m${i.id}`) }, icon('more'))),
-  comic: i => h('li', { className: 'row' },
-    withBar(i, opener('comic', i, i.chapter ? [`${i.status}, chapter `, h('b', null, String(i.chapter)), i.total ? ` dari ${i.total}` : ''] : i.status)),
-    i.status !== 'Tamat' && btn('+1', () => read(i), { 'aria-label': `Tambah satu chapter ${i.title}`, 'data-k': `n${i.id}` }),
-    visit(i)),
+  comic: i => {
+    const b = opener('comic', i, i.chapter ? ['Ch. ', h('b', null, String(i.chapter)), i.total ? ` / ${i.total}` : ''] : 'Belum dibaca');
+    b.querySelector('.title').replaceWith(comicCover(i));
+    return h('li', { className: 'comic' }, withBar(i, b), h('div', { className: 'acts' },
+      i.status !== 'Tamat' && btn('+1', () => read(i), { 'aria-label': `Tambah satu chapter ${i.title}`, 'data-k': `n${i.id}` }),
+      visit(i)));
+  },
   password: i => h('li', { className: 'row' },
+    h('span', { className: 'mark', 'aria-hidden': 'true', 'data-c': hash(i.title) % 6 }, [...i.title][0].toUpperCase()),
     withWarning(i, opener('password', i, i.user)),
     i.user && btn('Salin user', () => copy(i.user, 'Username'), { className: 'quiet' }),
     btn('Salin password', () => copy(i.secret, 'Password', true)),
@@ -543,17 +620,40 @@ const rows = {
     const b = opener('note', i, i.body);
     b.classList.add('note');
     b.dataset.tint = tint(i.label);
+    if (isList(i.body)) { // daftar tampil seperti struk belanja, lengkap dengan hitungannya
+      const lines = i.body.split('\n').filter(l => l.trim()), ticks = lines.filter(l => l.startsWith('☑')).length;
+      b.classList.add('receipt');
+      b.append(h('span', { className: 'tally' }, `${ticks} dari ${lines.length} beres`));
+    }
     if (i.label) b.prepend(h('span', { className: 'tag' }, i.label));
     if (i.pinned) b.append(h('span', { className: 'pin', role: 'img', 'aria-label': 'Disematkan' }, icon('pin')));
     return h('li', null, b);
   },
 };
 const tint = label => label ? data.labels.indexOf(label) % 8 : 'none';
-const list = (type, items) => h('ul', { className: type === 'note' ? 'notes' : 'list' }, items.map(rows[type]));
-const group = (title, type, items, action) => items.length ? h('section', null, action ? h('div', { className: 'headline' }, h('h2', null, title), action) : h('h2', null, title), list(type, items)) : null;
-const doneFold = done => done.length ? h('details', { open: doneOpen, ontoggle: e => { doneOpen = e.target.open; } }, h('summary', null, `Selesai (${done.length})`), list('task', done)) : null;
+const list = (type, items) => h('ul', { className: { note: 'notes', comic: 'shelf' }[type] ?? 'list' }, items.map(rows[type]));
+// Daftar tugas yang panjang dipotong dulu, supaya halamannya tetap cepat di HP lambat.
+const FIRST = 20, whole = new Set();
+const some = (title, type, items) => type !== 'task' || items.length <= FIRST + 5 || whole.has(title) ? list(type, items)
+  : [list(type, items.slice(0, FIRST)), btn(`Tampilkan ${items.length - FIRST} lainnya`, () => { whole.add(title); render(); focusKey(`o${items[FIRST].id}`); }, { className: 'rest' })];
+const group = (title, type, items, action) => items.length ? h('section', null, action ? h('div', { className: 'headline' }, h('h2', null, title), action) : h('h2', null, title), some(title, type, items)) : null;
+const doneFold = done => done.length ? h('details', { open: doneOpen, ontoggle: e => { doneOpen = e.target.open; } }, h('summary', null, `Selesai (${done.length})`), some('Selesai', 'task', done)) : null;
 const empty = text => h('p', { className: 'empty' }, text);
-const head = (title, type, pose = type) => h('header', { 'data-type': pose ?? '' }, sky(), h('h1', null, title), type && h('button', { type: 'button', className: 'main add', 'data-k': 'add', onclick: () => edit(type) }, icon('plus'), h('span', null, `Tambah ${FORMS[type].name}`)));
+// Balon ucapan rubah di kepala halaman: menunjukkan langkah pertama di bagian yang masih kosong.
+const say = (title, text, ...actions) => h('div', { className: 'say' }, h('h2', null, title), text && h('p', null, text), actions.length > 0 && h('div', { className: 'chips' }, actions));
+const start = (type, text, preset, props) => btn(text, () => edit(type, null, preset, false), props);
+// Kata yang dicari ditandai di hasilnya.
+function markFound(root, q) {
+  if (!q) return;
+  for (const el of root.querySelectorAll('.title, .sub')) for (const node of [...el.childNodes]) {
+    const at = node.nodeType === 3 ? node.data.toLowerCase().indexOf(q) : -1;
+    if (at < 0) continue;
+    const hit = node.splitText(at);
+    hit.splitText(q.length);
+    hit.replaceWith(h('mark', null, hit.data));
+  }
+}
+const head = (title, type, pose = type, info = '') => h('header', { 'data-type': pose ?? '' }, sky(), h('div', { className: 'heading' }, h('h1', null, title), info && h('p', null, info)), type && h('button', { type: 'button', className: 'main add', 'data-k': 'add', onclick: () => edit(type) }, icon('plus'), h('span', null, `Tambah ${FORMS[type].name}`)));
 const chips = (type, names) => slide(h('div', { className: 'chips slide', role: 'group', 'aria-label': 'Saring', 'data-type': type }, ['', ...names].map(n =>
   btn(n || 'Semua', () => { filter[type] = n; part = 0; render(); }, { 'aria-pressed': String(filter[type] === n), 'data-k': `f${n}`, 'data-tint': type === 'note' && n ? tint(n) : null }))));
 // Jari sudah bisa menggeser sendiri, mouse belum.
@@ -595,7 +695,7 @@ function finder(type, items, none, draw) {
   const input = h('input', { type: 'search', value: find[type], placeholder: `Cari ${FORMS[type].name}`, 'aria-label': `Cari ${FORMS[type].name}`, autocomplete: 'off', 'data-k': 'find', oninput: () => { find[type] = input.value; part = 0; fill(); } });
   const fill = () => {
     const q = input.value.trim().toLowerCase(), hits = q ? items.filter(matches(q)) : items;
-    if (draw && hits.length) return out.replaceChildren(...draw(hits, q).filter(Boolean));
+    if (draw && hits.length) { out.replaceChildren(...draw(hits, q).filter(Boolean)); return markFound(out, q); }
     const size = PER_PAGE[type], last = Math.max(0, Math.ceil(hits.length / size) - 1);
     part = Math.min(part, last);
     const go = (to, key) => {
@@ -607,22 +707,20 @@ function finder(type, items, none, draw) {
       move(out.firstElementChild, { opacity: 0, transform: `translateX(${side * 28}px)` }, 280);
     };
     out.replaceChildren(...hits.length ? [list(type, hits.slice(part * size, (part + 1) * size)), last ? pager(type, last, go) : ''] : [empty(items.length ? `Tidak ada ${FORMS[type].name} yang cocok${filter[type] ? ` di ${filter[type]}` : ''}. Coba kata lain.` : none)]);
+    markFound(out, q);
   };
   fill();
   return [h('div', { className: 'find' }, icon('search'), input), out];
 }
 
 function quickAdd(due) {
-  const input = h('input', { name: 'title', placeholder: due === today() ? 'Misalnya: beli beras besok' : `Tambah tugas untuk ${niceDate(due)}`, 'aria-label': 'Tugas baru', autocomplete: 'off', 'data-k': 'quick' });
+  const input = h('input', { name: 'title', placeholder: due === today() ? 'Misalnya: besok beli beras' : `Tambah tugas untuk ${niceDate(due)}`, 'aria-label': 'Tugas baru', autocomplete: 'off', 'data-k': 'quick' });
   return h('form', { className: 'join', onsubmit: e => {
     e.preventDefault();
     const title = input.value.trim();
     if (!title) return;
     input.value = '';
-    const read = quickDate(title, today(), due), item = { id: crypto.randomUUID(), type: 'task' };
-    put(item, { ...read, ...(read.repeat && { anchor: read.due }) });
-    // Bisa salah menebak, jadi hasilnya selalu disebutkan dan bisa dibatalkan.
-    if (read.title !== title) toast(`"${read.title}" dijadwalkan ${niceDate(read.due)}${read.repeat ? `, ${read.repeat.toLowerCase()}` : ''}.`, 'Bukan tanggal', () => put(latest(item), { title, due, repeat: '' }));
+    addTasks(title, due);
   } }, input, h('button', null, 'Tambah'));
 }
 
@@ -660,7 +758,7 @@ function sky() {
   return el;
 }
 
-// Pengingat backup: mengambang di Hari ini. Setelah ditutup, baru muncul lagi 14 hari kemudian.
+// Pengingat backup: di antara tugas dan komik di Hari ini, tidak menutupi apa pun. Setelah ditutup, baru muncul lagi 14 hari kemudian.
 // Di Safari iPhone, cara memasangnya didahulukan karena di sana datanya bisa terhapus lebih cepat.
 const inSafari = navigator.standalone === false;
 const remindText = h('span'), remindGo = btn('', () => inSafari ? showInstall() : backup());
@@ -672,6 +770,9 @@ function showRemind() {
   remindText.textContent = inSafari ? 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka.' : data.lastBackup ? 'Backup sudah lebih dari 14 hari.' : 'Data belum dibackup.';
   remindGo.textContent = inSafari ? 'Cegah' : 'Simpan backup';
   remind.hidden = !(page === 'today' && !search.value.trim() && (inSafari || data.items.length && old(data.lastBackup)) && old(Number(localStorage.getItem(LATER))));
+  if (remind.hidden) return document.body.append(remind);
+  const next = view.querySelector('.strip');
+  if (next) next.before(remind); else view.append(remind);
 }
 
 // ---------- halaman ----------
@@ -684,13 +785,21 @@ function lastRead(comics) {
   readOrder ??= comics.toSorted((a, b) => at(b) - at(a)).map(c => c.id);
   return comics.toSorted((a, b) => readOrder.indexOf(a.id) - readOrder.indexOf(b.id)); // yang baru belum punya urutan (-1), jadi di atas
 }
+const taskCount = (open, now, word) => { const late = open.filter(t => t.due && t.due < now).length; return `${open.length} ${word}${late ? `, ${late} terlambat` : ''}`; };
+const fresh = () => !data.items.length && !Object.keys(data.deleted).length && !localStorage.getItem(STORE);
+// Rak satu baris yang bisa digeser.
+function strip(section) {
+  section?.classList.add('strip');
+  if (section) slide(section.querySelector('.shelf'));
+  return section;
+}
 const pages = {
   today: { name: 'Hari ini', icon: 'today', draw() {
     const now = today(), shown = today(day), tasks = of('task').filter(t => t.due);
     const on = date => t => t.due === date || (date === now && !t.done && t.due < now); // yang terlambat ikut hari ini
     const due = tasks.filter(on(shown)).sort(byDue), open = due.filter(t => !t.done), done = due.filter(t => t.done);
     return [
-      head(new Date(`${shown}T00:00`).toLocaleDateString('id', { weekday: 'long', day: 'numeric', month: 'long' })),
+      head(new Date(`${shown}T00:00`).toLocaleDateString('id', { weekday: 'long', day: 'numeric', month: 'long' }), null, null, open.length ? taskCount(open, now, 'tugas') : done.length ? 'Semua beres' : ''),
       h('div', { className: 'week', role: 'group', 'aria-label': 'Tujuh hari ke depan' }, Array.from({ length: 7 }, (_, n) => {
         const date = today(n), count = tasks.filter(t => !t.done).filter(on(date)).length;
         return h('button', { type: 'button', 'aria-pressed': String(n === day), 'aria-label': `${longDate(date)}, ${count} tugas`, 'data-k': `d${n}`, onclick: () => pickDay(n) },
@@ -698,15 +807,18 @@ const pages = {
           h('span', { className: count ? 'count' : '' }, count ? String(count) : ''));
       })),
       quickAdd(shown),
-      open.length ? list('task', open) : empty(done.length ? (day ? 'Tugas di tanggal ini sudah beres.' : 'Beres. Tidak ada lagi tugas untuk hari ini.') : day ? 'Belum ada tugas di tanggal ini.' : 'Tidak ada tugas untuk hari ini.'),
+      fresh() ? say('Halo! Mau simpan apa dulu?', 'Semuanya bisa dipakai langsung, tanpa mendaftar.', start('task', 'Tulis tugas'), start('note', 'Tulis catatan'), start('comic', 'Catat komik'), btn('Simpan password', () => go('password')))
+        : open.length ? some('Hari ini', 'task', open) : empty(done.length ? (day ? 'Tugas di tanggal ini sudah beres.' : 'Beres. Tidak ada lagi tugas untuk hari ini.') : day ? 'Belum ada tugas di tanggal ini.' : 'Tidak ada tugas untuk hari ini.'),
       doneFold(done),
-      group('Lanjut baca', 'comic', lastRead(of('comic').filter(c => c.status === 'Dibaca')).slice(0, 5)),
-    ];
+      strip(group('Lanjut baca', 'comic', lastRead(of('comic').filter(c => c.status === 'Dibaca')).slice(0, 5))),
+    ].flat();
   } },
   task: { name: 'Tugas', icon: 'task', draw() {
     const now = today(), all = of('task').sort(byDue);
-    if (!all.length) return [head('Tugas', 'task'), empty('Belum ada tugas. Tambahkan yang pertama.')];
-    return [head('Tugas', 'task'), ...finder('task', all, '', (hits, q) => {
+    if (!all.length) return [head('Tugas', 'task'), say('Belum ada tugas', 'Tulis seperti bicara, tanggalnya terbaca sendiri. Coba salah satu:', ...['Bayar listrik tanggal 20', 'Belanja sabtu', 'Olahraga tiap senin kamis'].map(title => start('task', title, { title })))];
+    const left = all.filter(t => !t.done);
+    return [head('Tugas', 'task', 'task', left.length ? taskCount(left, now, 'belum selesai') : 'Semua beres'), ...finder('task', all, '', (hits, q) => {
+      if (!hits.some(t => !t.done) && q) return [group('Selesai', 'task', hits)];
       const open = hits.filter(t => !t.done), late = open.filter(t => t.due && t.due < now), done = hits.filter(t => t.done).sort((a, b) => b.done - a.done);
       return [
         !open.length && !q && empty('Semua tugas sudah beres.'),
@@ -721,59 +833,65 @@ const pages = {
   } },
   comic: { name: 'Komik', icon: 'comic', draw() {
     const read = localStorage.getItem(SORT), all = read ? lastRead(of('comic')) : of('comic').sort(byName), shown = all.filter(c => !filter.comic || c.status === filter.comic);
-    if (!all.length) return [head('Komik', 'comic'), empty('Tambahkan komik yang sedang dibaca. Tombol +1 mencatat chapter berikutnya.')];
+    if (!all.length) return [head('Komik', 'comic'), say('Raknya masih kosong', 'Tambah satu komik, lalu ketuk +1 tiap selesai satu chapter. Sampulnya dibuatkan dari judulnya.', start('comic', 'Isi rak pertama'))];
+    const reading = all.filter(c => c.status === 'Dibaca').length, ended = all.filter(c => c.status === 'Tamat').length;
     const [input, out] = finder('comic', shown, `Belum ada komik berstatus ${filter.comic}.`);
-    return [head('Komik', 'comic'), input, chips('comic', STATUS),
+    return [head('Komik', 'comic', 'comic', `${reading} dibaca${ended ? `, ${ended} tamat` : ''}`), input, chips('comic', STATUS),
       h('label', { className: 'sort' }, 'Urutkan', h('select', { 'data-k': 'sort', onchange: e => { if (e.target.value) localStorage.setItem(SORT, '1'); else localStorage.removeItem(SORT); readOrder = null; part = 0; render(); } },
         h('option', { value: '' }, 'Abjad'), h('option', { value: '1', selected: !!read }, 'Terakhir dibaca'))), out];
   } },
   password: { name: 'Password', icon: 'password', draw() {
     const all = of('password').sort(byName);
-    if (!lock) return [head('Password', null, 'password'), gateForm ??= gate(localStorage.getItem(STORE) ? 'unlock' : 'create')];
-    return [head('Password', 'password'), ...all.length ? finder('password', all, '', hits => [list('password', hits)]) : [empty('Tambahkan akun pertama. Password acak bisa dibuat langsung di formulirnya.'), h('div', null, btn('Impor dari browser', importPasswords))]];
+    if (!lock) return [head('Password', null, 'password', localStorage.getItem(STORE) ? 'Terkunci' : ''), gateForm ??= gate(localStorage.getItem(STORE) ? 'unlock' : 'create')];
+    const weak = all.filter(weakness).length;
+    return [head('Password', 'password', 'password', all.length ? `${all.length} akun${weak ? `, ${weak} perlu diganti` : ''}` : ''), ...all.length ? finder('password', all, '', hits => [list('password', hits)]) : [say('Brankasnya siap', 'Tambah satu akun, atau pindahkan semuanya dari Chrome atau Edge sekaligus.', start('password', 'Akun pertama'), btn('Impor dari browser', importPasswords))]];
   } },
   note: { name: 'Catatan', icon: 'note', draw() {
     const all = of('note').sort((a, b) => !!b.pinned - !!a.pinned || recent(a, b)), used = data.labels.filter(l => all.some(n => n.label === l));
     if (!used.includes(filter.note)) filter.note = '';
     const shown = all.filter(n => !filter.note || n.label === filter.note);
-    if (!all.length) return [head('Catatan', 'note'), empty('Tulis catatan pertama. Beri jenis, misalnya Ide atau Resep, supaya warnanya berbeda.')];
+    if (!all.length) return [head('Catatan', 'note'), say('Mau mencatat apa?', 'Tiap jenis punya warnanya sendiri, jadi mudah dicari lagi.', ...LABEL_HINTS.map((label, n) => start('note', label, { label }, { 'data-tint': n })))];
+    const lists = all.filter(n => isList(n.body)).length;
     const [input, out] = finder('note', shown);
-    return [head('Catatan', 'note'), input, used.length ? chips('note', used) : null, out];
+    return [head('Catatan', 'note', 'note', `${all.length} catatan${lists ? `, ${lists} daftar` : ''}`), input, used.length ? chips('note', used) : null, out];
   } },
   settings: { name: 'Pengaturan', draw: () => [
-    head('Pengaturan'),
-    h('section', { className: 'setting' }, h('h2', null, 'Backup'),
-      h('p', null, 'File backup berisi semua bagian dan terenkripsi dengan master password. Pakai juga untuk memindahkan data antara HP dan PC.'),
-      h('p', null, data.lastBackup ? `Terakhir: ${new Date(data.lastBackup).toLocaleString('id', { dateStyle: 'long', timeStyle: 'short' })}` : 'Belum pernah disimpan.'),
-      btn('Simpan backup', backup, { className: 'main' }), btn('Gabungkan backup', importBackup)),
-    server.available && h('section', { className: 'setting' }, h('h2', null, 'Sinkron'),
-      h('p', null, link ? `Terhubung sebagai ${link.email}. ${link.at ? `Terakhir sinkron ${new Date(link.at).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''}` : 'HP dan PC memakai data yang sama. Semua isinya dienkripsi di perangkat ini dulu, jadi server tidak bisa membacanya.'),
-      link && syncNote && h('p', { className: 'error', role: 'status' }, syncNote),
-      btn(link ? 'Hubungkan lagi' : 'Hubungkan', connect, { className: link ? '' : 'main' }), link && btn('Putuskan', disconnect)),
-    'showSaveFilePicker' in window && h('section', { className: 'setting' }, h('h2', null, 'Backup otomatis'),
-      h('p', null, autoFile ? `Laci memperbarui ${autoFile.name} setiap ada perubahan selama bagian Password terbuka.` : 'Pilih satu file baru, lalu Laci memperbaruinya sendiri selama bagian Password terbuka. Saat terkunci, Laci tidak bisa mengenkripsi filenya.'),
-      autoFile && autoIssue && h('p', { className: 'error' }, 'Backup otomatis terakhir gagal. Izinkan lagi, atau pilih file lain.'),
-      autoFile && autoIssue && btn('Izinkan lagi', () => needLock() || askAuto()),
-      btn(autoFile ? 'Pilih file lain' : 'Pilih file', pickAuto), autoFile && btn('Hentikan', stopAuto)),
-    inSafari && h('section', { className: 'setting' }, h('h2', null, 'Pasang di iPhone'),
-      h('p', null, 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka. Laci yang dipasang di layar utama tidak terkena aturan itu.'), btn('Lihat caranya', showInstall)),
-    h('section', { className: 'setting' }, h('h2', null, 'Impor password'),
-      h('p', null, 'Pindahkan password dari Chrome atau Edge. Ekspor dulu dari pengelola password browsernya menjadi file .csv.'), btn('Impor dari browser', importPasswords)),
-    h('section', { className: 'setting' }, h('h2', null, 'Master password'),
-      h('p', null, 'Hanya bagian Password yang dikunci dan dienkripsi. Bagian itu terkunci sendiri setelah 5 menit tanpa aktivitas. Master password yang lupa tidak bisa dipulihkan.'),
-      lock ? btn('Ganti master password', changePassword) : btn('Buka bagian Password', () => go('password'))),
-    h('section', { className: 'setting' }, h('h2', null, 'Tampilan'),
-      h('p', null, 'Warna terang atau gelap mengikuti pengaturan perangkat.'),
-      h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
-        onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); } }), 'Rubah dan bintang bergerak'),
-      h('p', null, 'Gerakan rubah berbeda di setiap bagian. Rubah melompat saat semua tugas hari ini selesai.')),
+    head('Pengaturan', null, null, data.lastBackup ? `Backup terakhir ${niceDate(iso(new Date(data.lastBackup)))}` : 'Belum pernah dibackup'),
+    h('div', { className: 'panels' },
+      panel('backup', 'Backup', data.lastBackup ? `Terakhir ${new Date(data.lastBackup).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Belum pernah disimpan',
+        h('p', null, 'File backup berisi semua bagian dan terenkripsi dengan master password. Pakai juga untuk memindahkan data antara HP dan PC.'),
+        btn('Simpan backup', backup, { className: 'main' }), btn('Gabungkan backup', importBackup)),
+      server.available && panel('sync', 'Sinkron', link ? syncNote ? h('b', { className: 'error', role: 'status' }, syncNote) : link.at ? `Terakhir ${new Date(link.at).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Terhubung' : 'Belum terhubung',
+        h('p', null, link ? `Terhubung sebagai ${link.email}.` : 'HP dan PC memakai data yang sama. Semua isinya dienkripsi di perangkat ini dulu, jadi server tidak bisa membacanya.'),
+        btn(link ? 'Hubungkan lagi' : 'Hubungkan', connect, { className: link ? '' : 'main' }), link && btn('Putuskan', disconnect)),
+      'showSaveFilePicker' in window && panel('auto', 'Backup otomatis', autoFile ? autoIssue ? h('b', { className: 'error' }, 'Perlu diizinkan lagi') : `Aktif, ke ${autoFile.name}` : 'Mati',
+        h('p', null, autoFile ? `Laci memperbarui ${autoFile.name} setiap ada perubahan selama bagian Password terbuka.` : 'Pilih satu file baru, lalu Laci memperbaruinya sendiri selama bagian Password terbuka. Saat terkunci, Laci tidak bisa mengenkripsi filenya.'),
+        autoFile && autoIssue && h('p', { className: 'error' }, 'Backup otomatis terakhir gagal. Izinkan lagi, atau pilih file lain.'),
+        autoFile && autoIssue && btn('Izinkan lagi', () => needLock() || askAuto()),
+        btn(autoFile ? 'Pilih file lain' : 'Pilih file', pickAuto), autoFile && btn('Hentikan', stopAuto)),
+      inSafari && panel('install', 'Pasang di iPhone', 'Supaya data tidak terhapus',
+        h('p', null, 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka. Laci yang dipasang di layar utama tidak terkena aturan itu.'), btn('Lihat caranya', showInstall)),
+      panel('import', 'Impor password', 'Dari Chrome atau Edge',
+        h('p', null, 'Ekspor dulu dari pengelola password browsernya menjadi file .csv.'), btn('Impor dari browser', importPasswords)),
+      panel('master', 'Master password', !localStorage.getItem(STORE) ? 'Belum dibuat' : lock ? 'Terbuka' : 'Terkunci',
+        h('p', null, 'Hanya bagian Password yang dikunci dan dienkripsi. Bagian itu terkunci sendiri setelah 5 menit tanpa aktivitas. Master password yang lupa tidak bisa dipulihkan.'),
+        lock ? btn('Ganti master password', changePassword) : btn('Buka bagian Password', () => go('password'))),
+      panel('look', 'Tampilan', localStorage.getItem(STILL) ? 'Rubah diam' : 'Rubah bergerak',
+        h('p', null, 'Warna terang atau gelap mengikuti pengaturan perangkat.'),
+        h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
+          onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); render(); } }), 'Rubah dan bintang bergerak'),
+        h('p', null, 'Gerakan rubah berbeda di setiap bagian. Rubah melompat saat semua tugas hari ini selesai.'))),
   ] },
 };
+// Satu baris per hal: judul dan keadaannya terlihat, penjelasannya dibuka jika perlu. Hanya satu yang terbuka.
+let panelOpen = '';
+const panel = (key, title, state, ...body) => h('details', { className: 'setting', name: 'atur', open: panelOpen === key, ontoggle: e => { if (e.target.open) panelOpen = key; else if (panelOpen === key) panelOpen = ''; } },
+  h('summary', { 'data-k': `s${key}` }, h('h2', null, title), h('span', null, state)), h('div', { className: 'inside' }, body));
 let doneOpen = false;
 
 function results(q) {
   const found = SECTIONS.map(t => group(pages[t].name, t, of(t).filter(matches(q)).sort(byName)));
-  return [head('Hasil pencarian'), !lock && localStorage.getItem(STORE) && h('p', { className: 'hint' }, 'Bagian Password terkunci, jadi isinya tidak ikut dicari.'), ...(found.some(Boolean) ? found : [empty('Tidak ada yang cocok. Coba kata lain.')])];
+  return [head('Hasil pencarian', null, null, `${SECTIONS.reduce((n, t) => n + of(t).filter(matches(q)).length, 0)} cocok`), !lock && localStorage.getItem(STORE) && h('p', { className: 'hint' }, 'Bagian Password terkunci, jadi isinya tidak ikut dicari.'), ...(found.some(Boolean) ? found : [empty('Tidak ada yang cocok. Coba kata lain.')])];
 }
 const focusKey = key => [...view.querySelectorAll('[data-k]')].find(e => e.dataset.k === key)?.focus();
 let badge;
@@ -791,7 +909,10 @@ function render() {
   const barType = bar?.dataset.type, left = bar?.scrollLeft;
   const q = search.value.trim().toLowerCase(), before = !q && drawn === page && places();
   drawn = q ? null : page;
+  const shelfAt = view.querySelector('.strip .shelf')?.scrollLeft;
   view.replaceChildren(...(q ? results(q) : pages[page].draw()).filter(Boolean));
+  if (q) markFound(view, q);
+  if (shelfAt) view.querySelector('.strip .shelf')?.scrollTo(shelfAt, 0);
   const quick = view.querySelector('[data-k=quick]');
   if (quick && typed) quick.value = typed;
   if (key) focusKey(key);
@@ -808,6 +929,7 @@ function render() {
 function show(name) {
   const order = [...document.querySelectorAll('nav [data-page]')].map(b => b.dataset.page).concat('settings');
   const side = Math.sign(order.indexOf(name) - order.indexOf(page)), axis = matchMedia('(max-width: 720px)').matches ? 'X' : 'Y';
+  whole.clear();
   page = name; day = part = 0; readOrder = null; search.value = find.task = find.comic = find.note = find.password = '';
   render();
   scrollTo(0, 0);
@@ -881,7 +1003,7 @@ async function writeAuto() {
   } catch (e) {
     console.error(e);
     autoIssue = true;
-    if (!before) toast('Backup otomatis gagal. File mungkin dipindah atau dihapus.', 'Atur', () => go('settings'));
+    if (!before) toast('Backup otomatis gagal. File mungkin dipindah atau dihapus.', 'Atur', () => { panelOpen = 'auto'; go('settings'); });
   }
   if (page === 'settings' && !dialog.open) render();
 }
@@ -1114,12 +1236,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sync
 setInterval(() => { if (!document.hidden) sync(); }, 60_000);
 
 // ---------- gerbang bagian Password ----------
-function gate(mode) {
+function gate(mode, begun) {
   if (!globalThis.crypto?.subtle) return h('p', { className: 'error' }, 'Bagian Password hanya bisa dibuka lewat HTTPS atau localhost.');
+  if (mode === 'create' && !begun) return h('div', { className: 'gate' }, say('Satu kunci untuk semua akun'),
+    h('ul', { className: 'points' }, [['copy', 'Salin user dan password dengan satu ketukan.'], ['lock', 'Dienkripsi di perangkat ini sebelum disimpan.'], ['password', 'Password acak dibuatkan, yang kembar atau terlalu pendek diberi tanda.']].map(([name, text]) => h('li', null, icon(name), text))),
+    btn('Buat kunci', () => { gateForm = gate('create', true); render(); view.querySelector('[name=fresh]').focus(); }, { className: 'main' }),
+    btn('Sudah punya backup', importBackup, { className: 'quiet' }));
   const kinds = {
     unlock: [[secretField('old', 'Master password', { 'data-k': 'old' })], 'Buka', v => openVault(localStorage.getItem(STORE), v.old)],
     create: [[
-      h('p', null, 'Buat satu master password untuk mengunci bagian ini. Bagian lain tetap terbuka.'), ...newFields(),
+      h('p', null, 'Kuncinya satu master password. Hanya bagian ini yang dikunci, bagian lain tetap terbuka.'), ...newFields(),
       h('p', { className: 'notice' }, 'Master password tidak bisa dipulihkan. Catat di tempat aman.')], 'Buat master password', async v => {
       checkNew(v);
       const made = await createLock(v.fresh);

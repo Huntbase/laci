@@ -71,7 +71,29 @@ test('tugas cepat: tanggal dibaca hanya di ujung kalimat', () => {
   assert.equal(read('Bayar kos tiap tanggal 5'), 'Bayar kos|2027-01-05|Bulanan');
   assert.equal(read('Olahraga setiap selasa'), 'Olahraga|2026-12-29|Mingguan');
   assert.equal(read('Minum obat tiap hari', '2027-01-02'), 'Minum obat|2027-01-02|Harian');
-  for (const same of ['besok', 'Baca buku besok pagi', 'Lahir tanggal 45', 'Beli beras', 'Buat laporan bulan']) assert.equal(read(same, '2027-01-02'), `${same}|2027-01-02|`);
+  for (const same of ['besok', 'Lahir tanggal 45', 'Beli beras', 'Buat laporan bulan', 'Diet 2 minggu', 'Laporan akhir minggu', 'Jaga toko senin sampai jumat', 'Jaga toko senin-jumat', 'Laporan minggu lalu', 'Beli 1/2 kg gula', 'Kabisat 30 feb', 'Konser 14 feb 2020']) assert.equal(read(same, '2027-01-02'), `${same}|2027-01-02|`);
+});
+
+test('tanggal dibaca di depan, di tengah, singkatan, nama bulan, dan beberapa hari', () => {
+  const read = text => { const r = quickDate(text, '2026-12-29', ''); return [r.title, [r.due, ...(r.also ?? [])].join('+'), r.repeat ?? ''].join('|'); }; // Selasa
+  assert.equal(read('besok ulangan mtk'), 'ulangan mtk|2026-12-30|');
+  assert.equal(read('besok ulangan mtk jam 7'), 'ulangan mtk jam 7|2026-12-30|');
+  assert.equal(read('Baca buku besok pagi'), 'Baca buku pagi|2026-12-30|');
+  assert.equal(read('ulangan mtk bsk'), 'ulangan mtk|2026-12-30|');
+  assert.equal(read('besok lusa main'), 'main|2026-12-31|');
+  assert.equal(read('konser 14 feb'), 'konser|2027-02-14|');
+  assert.equal(read('bayar kos 5 Januari'), 'bayar kos|2027-01-05|');
+  assert.equal(read('bayar pajak tgl 31 desember 2027'), 'bayar pajak|2027-12-31|');
+  assert.equal(read('kabisat 29 feb'), 'kabisat|2028-02-29|');
+  assert.equal(read('ulang tahun Nisa tiap 14 februari'), 'ulang tahun Nisa|2027-02-14|Tahunan');
+  assert.equal(read('gym tiap senin kamis'), 'gym|2026-12-31+2027-01-04|Mingguan');
+  assert.equal(read("gym setiap senin, rabu dan jum'at jam 6"), 'gym jam 6|2026-12-30+2027-01-01+2027-01-04|Mingguan');
+  assert.equal(read('nugas malam minggu'), 'nugas malam|2027-01-02|');
+  assert.equal(read('rapat minggu malam'), 'rapat malam|2027-01-03|');
+  assert.equal(read('servis motor 2 minggu lagi'), 'servis motor|2027-01-12|');
+  assert.equal(read('kumpul laporan sebelum jumat'), 'kumpul laporan sebelum jumat|2027-01-01|');
+  assert.equal(read('besok beli Majalah Minggu Pagi'), 'beli Majalah Minggu Pagi|2026-12-30|');
+  assert.equal(read('bayar kas tiap bulan tanggal 5'), 'bayar kas|2027-01-05|Bulanan');
 });
 
 test('daftar centang tersimpan sebagai teks', () => {

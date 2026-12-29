@@ -125,27 +125,50 @@ export function nextDue({ due, repeat, anchor = due }, today) {
   }
 }
 
-// Tanggal di ujung tugas yang diketik cepat: "Bayar listrik besok", "Rapat jumat", "Bayar kos tiap tanggal 5".
-// Hanya di ujung, supaya kata yang sama di tengah kalimat tetap menjadi judul.
+// Tanggal di dalam tugas yang diketik: "besok ulangan mtk jam 7", "Konser 14 feb", "Gym tiap senin kamis".
 const DAYS = ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu'];
-const WHEN = /^(.*?\S)\s+(?:(hari ini|besok|lusa|minggu depan)|(\d{1,3}) hari lagi|((?:tiap|setiap) )?(?:(?:tanggal|tgl) (\d{1,2})|(?:hari )?(minggu|senin|selasa|rabu|kamis|jum'?at|sabtu)(?: depan)?)|(?:tiap|setiap) (hari|bulan))$/i;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'agu', 'sep', 'okt', 'nov', 'des'];
+const DAY_NAME = "(?:minggu|senin|selasa|rabu|kamis|jum'?at|sabtu)";
+const MONTH_NAME = 'jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|juni?|juli?|agu(?:stus)?|sept?(?:ember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?';
+const EVERY = '(?<every>(?:se)?tiap )?';
+const WHEN = new RegExp("(?<![\\p{L}\\d'-])(?:pada )?(?:" + [
+  '(?<word>hari ini|besok lusa|besok|bsk|lusa|minggu depan)',
+  '(?<count>\\d{1,3}) (?<step>hari|minggu) lagi',
+  EVERY + 'malam (?<eve>' + DAY_NAME + ')',
+  EVERY.replace('every', 'every2') + '(?:(?:bulan )?(?:tanggal|tgl) )(?<date>\\d{1,2})(?: (?<month>' + MONTH_NAME + ')(?: (?<year>\\d{4}))?)?',
+  EVERY.replace('every', 'every3') + '(?<date2>\\d{1,2}) (?<month2>' + MONTH_NAME + ')(?: (?<year2>\\d{4}))?',
+  // "2 minggu", "akhir minggu", dan "senin sampai jumat" bukan satu hari tertentu.
+  '(?<!(?:\\d|akhir|awal|satu|per|sampai|hingga) )' + EVERY.replace('every', 'every4') + '(?:hari )?(?<days>' + DAY_NAME + '(?:(?:, ?| dan | )' + DAY_NAME + ')*)(?: depan)?(?! ?(?:-|–|sampai|hingga|s/d))(?! (?:ini|lalu|kemarin))',
+  '(?:se)?tiap (?<unit>hari|bulan|tahun)',
+].join('|') + ")(?![\\p{L}\\d-])", 'giu');
 export function quickDate(text, today, base = today) {
-  const clean = text.trim().replace(/\s+/g, ' ');
-  const [, title, word, days, every, date, name, unit] = clean.match(WHEN) ?? [];
-  if (!title) return { title: clean, due: base };
+  const clean = text.trim().replace(/\s+/g, ' '), none = { title: clean, due: base };
+  // Yang di ujung paling mungkin memang tanggalnya, lalu yang di depan, baru yang di tengah.
+  const all = [...clean.matchAll(WHEN)], found = all.find(m => m.index + m[0].length === clean.length) ?? all[0];
+  if (!found) return none;
+  const g = found.groups, every = g.every ?? g.every2 ?? g.every3 ?? g.every4, date = Number(g.date ?? g.date2), month = g.month ?? g.month2, year = Number(g.year ?? g.year2);
+  const before = clean.slice(0, found.index).replace(/[\s,]+$/, ''), after = clean.slice(found.index + found[0].length).replace(/^[\s,]+/, '');
+  if (!before && !after) return none;
+  // "kumpul sebelum jumat" tetap ditulis utuh, supaya judulnya tidak terpotong di kata penghubung.
+  const title = /(?:^|\s)(?:untuk|buat|sebelum|sampai|dari|sejak|di|ke)$/i.test(before) ? clean : [before, g.eve && 'malam', after].filter(Boolean).join(' ');
   const [y, m, d] = today.split('-').map(Number), at = n => new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-  if (unit) return { title, due: base, repeat: unit.toLowerCase() === 'hari' ? 'Harian' : 'Bulanan' };
-  if (word) return { title, due: at({ 'hari ini': 0, besok: 1, lusa: 2, 'minggu depan': 7 }[word.toLowerCase()]) };
-  if (days) return { title, due: at(Number(days)) };
-  if (name) {
-    const ahead = (DAYS.indexOf(name.toLowerCase().replace("'", '')) - new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 7) % 7;
-    return { title, due: at(ahead || (every ? 0 : 7)), ...(every && { repeat: 'Mingguan' }) };
+  if (g.unit) return { title, due: base, repeat: { hari: 'Harian', bulan: 'Bulanan', tahun: 'Tahunan' }[g.unit.toLowerCase()] };
+  if (g.word) return { title, due: at({ 'hari ini': 0, besok: 1, bsk: 1, lusa: 2, 'besok lusa': 2, 'minggu depan': 7 }[g.word.toLowerCase()]) };
+  if (g.count) return { title, due: at(Number(g.count) * (g.step.toLowerCase() === 'hari' ? 1 : 7)) };
+  const names = g.eve ?? g.days;
+  if (names) {
+    const now = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    // Malam Minggu adalah malam sebelum hari Minggu.
+    const dates = [...new Set(names.toLowerCase().replaceAll("'", '').match(/[a-z]{4,}/g))].map(n => at((DAYS.indexOf(n) - (g.eve ? 1 : 0) - now + 14) % 7 || (every || g.eve ? 0 : 7))).sort();
+    return { title, due: dates[0], ...(dates.length > 1 && { also: dates.slice(1) }), ...(every && { repeat: 'Mingguan' }) };
   }
-  if (date < 1 || date > 31) return { title: clean, due: base };
-  for (let n = 0; ; n++) { // bulan yang tidak punya tanggal itu dilewati
-    const next = new Date(Date.UTC(y, m - 1 + n, date));
-    if (next.getUTCDate() === Number(date) && next.toISOString().slice(0, 10) >= today) return { title, due: next.toISOString().slice(0, 10), ...(every && { repeat: 'Bulanan' }) };
-  }
+  if (date < 1 || date > 31) return none;
+  const on = (year, month) => { const t = new Date(Date.UTC(year, month, date)); return t.getUTCDate() === date ? t.toISOString().slice(0, 10) : ''; }; // bulan yang tidak punya tanggal itu dilewati
+  const wanted = month && MONTHS.indexOf(month.toLowerCase().slice(0, 3));
+  let due = '';
+  if (year) due = on(year, wanted);
+  else for (let n = 0; n < 9 && !(due >= today); n++) due = month ? on(y + n, wanted) : on(y, m - 1 + n); // 9: jarak terjauh antara dua 29 Februari
+  return due >= today ? { title, due, ...(every && { repeat: month ? 'Tahunan' : 'Bulanan' }) } : none;
 }
 
 // Isi kalender. Tanggal di atas 28 memakai hari terakhir di bulan yang lebih pendek, sama seperti nextDue.

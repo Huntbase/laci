@@ -59,7 +59,11 @@ function pageTools() {
     wait,
     copied: [],
     sees: text => wait(() => document.body.innerText.includes(text), `teks "${text}"`),
-    click: async text => (await wait(() => [...root().querySelectorAll('button,summary,input[type=checkbox]')].find(b => seen(b) && !b.disabled && [b.innerText.trim(), b.getAttribute('aria-label')].includes(text)), `tombol "${text}"`)).click(),
+    click: async text => (await wait(() => {
+      const all = [...root().querySelectorAll('button,summary,input[type=checkbox]')].filter(b => !b.disabled && [b.innerText.trim(), b.textContent.trim(), b.getAttribute('aria-label')].includes(text)), found = all.find(seen);
+      if (!found) all[0]?.closest('.setting:not([open])')?.querySelector('summary').click(); // seperti orang: buka barisnya dulu di Pengaturan
+      return found;
+    }, `tombol "${text}"`)).click(),
     // Butir di halaman lain dicari seperti orang mencarinya: buka halaman berikutnya, lalu kembali ke yang pertama.
     find: title => wait(() => {
       const found = [...document.querySelectorAll('.open')].find(b => b.querySelector('.title').textContent === title);
@@ -77,7 +81,7 @@ function pageTools() {
     },
     closed: () => wait(() => !document.querySelector('dialog[open]'), 'dialog tertutup'),
     add: async (page, button, values) => { await T.click(page); await T.click(button); await T.fill(values); await T.click('Simpan'); await T.closed(); },
-    create: async master => { await T.click('Password'); await T.fill({ fresh: master, again: master }); await T.click('Buat master password'); await T.click('Tambah password'); await T.click('Batal'); },
+    create: async master => { await T.click('Password'); await T.click('Buat kunci'); await T.fill({ fresh: master, again: master }); await T.click('Buat master password'); await T.click('Tambah password'); await T.click('Batal'); },
     unlock: async master => { await T.click('Password'); await T.fill({ old: master }); await T.click('Buka'); },
     file: async (text, old) => {
       await T.click('Pengaturan'); await T.click('Gabungkan backup');
@@ -285,6 +289,58 @@ e2e('Hari ini: tanggal dibaca dari ketikan, bisa dibatalkan, dan yang selesai te
   assert.deepEqual(tab.errors, []);
 });
 
+e2e('formulir tugas membaca tanggal dari judul, beberapa hari jadi beberapa tugas, dan pilihan sendiri menang', async t => {
+  const { tab, run } = await laci(t);
+  const r = await run(async () => {
+    const face = () => document.querySelector('.date span').textContent, saved = () => T.stored().map(i => [i.title, i.due, i.repeat ?? '', i.note ?? '']);
+    const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv'); };
+    await T.click('Tugas'); await T.click('Tambah tugas'); await T.fill({ title: 'besok ulangan mtk', note: 'Bab 3' });
+    const seen = face(); await T.click('Simpan'); await T.closed();
+    const first = saved()[0]; const right = [d(1), d(7)];
+    await T.click('Tambah tugas'); await T.fill({ title: 'gym tiap senin kamis' }); await T.click('Simpan'); await T.closed();
+    const days = T.stored().slice(1).map(i => [i.title, new Date(i.due + 'T00:00').getDay(), i.repeat, i.anchor === i.due]).sort((a, b) => a[1] - b[1]);
+    await T.click('Bukan tanggal'); const undone = saved().slice(1);
+    await T.click('Tambah tugas'); await T.click('7 hari lagi'); await T.fill({ title: 'Baca buku besok' }); await T.click('Simpan'); await T.closed();
+    return { seen, first, right, days, undone, own: saved().at(-1) };
+  });
+  assert.notEqual(r.seen, 'Pilih tanggal');
+  assert.deepEqual(r.first, ['ulangan mtk', r.right[0], '', 'Bab 3']);
+  assert.deepEqual(r.days, [['gym', 1, 'Mingguan', true], ['gym', 4, 'Mingguan', true]]);
+  assert.deepEqual(r.undone, [['gym tiap senin kamis', '', '', '']]);
+  assert.deepEqual(r.own.slice(0, 2), ['Baca buku besok', r.right[1]]);
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('tugas yang sangat banyak dipotong dulu, lalu bisa ditampilkan semua', async t => {
+  const { tab, run } = await laci(t);
+  await seed(run, Array.from({ length: 60 }, (_, n) => ({ type: 'task', title: 'Butir ' + n, due: '' })));
+  await tab.open();
+  const count = () => run(() => document.querySelectorAll('#view .row').length);
+  await run(() => T.click('Tugas'));
+  assert.equal(await count(), 20);
+  await run(() => T.click('Tampilkan 40 lainnya'));
+  assert.equal(await count(), 60);
+  assert.ok(await run(() => document.activeElement.matches('.open')));
+});
+
+e2e('sampul komik: gambar sendiri dikecilkan, tersimpan, bisa dihapus, dan file rusak ditolak', async t => {
+  const { tab, run } = await laci(t);
+  const r = await run(async () => {
+    const pick = async blob => { const d = new DataTransfer(), i = document.querySelector('dialog input[type=file]'); d.items.add(new File([blob], 'a.png')); i.files = d.files; i.dispatchEvent(new Event('change')); };
+    await T.click('Komik'); await T.click('Tambah komik'); await T.fill({ title: 'Akira' });
+    await pick(new Blob(['bukan gambar'])); await T.sees('Gambar tidak bisa dibuka');
+    const c = Object.assign(document.createElement('canvas'), { width: 1200, height: 900 }); c.getContext('2d').fillRect(0, 0, 900, 900);
+    await pick(await new Promise(r => c.toBlob(r))); await T.wait(() => document.querySelector('.preview img'), 'pratinjau');
+    await T.click('Simpan'); await T.closed();
+    const image = document.querySelector('.cover img'); await image.decode();
+    const out = { size: [image.naturalWidth, image.naturalHeight], small: T.stored()[0].cover.length < 60000 };
+    await T.open('Akira'); await T.click('Hapus gambar'); await T.click('Simpan'); await T.closed();
+    return { ...out, gone: T.stored()[0].cover, image: !!document.querySelector('.cover img') };
+  });
+  assert.deepEqual(r, { size: [240, 360], small: true, gone: '', image: false });
+  assert.deepEqual(tab.errors, []);
+});
+
 e2e('tugas terlambat dipindah sekaligus ke hari ini, tugas berulang tetap di hari ulangannya', async t => {
   const { tab, run } = await laci(t);
   await seed(run, [{ type: 'task', title: 'A', in: -3 }, { type: 'task', title: 'B', in: -2, repeat: 'Mingguan' }, { type: 'task', title: 'C', in: 2 }]);
@@ -439,7 +495,7 @@ e2e('backup otomatis: file ikut berubah, berhenti saat terkunci, lanjut setelah 
   assert.equal(await run(() => T.stored().length), 3);
   await run(async () => { await T.click('Atur'); await T.sees('Backup otomatis terakhir gagal.'); await T.click('Hentikan'); await T.sees('dihentikan'); });
   await tab.open();
-  assert.equal(await run(async () => { await T.click('Pengaturan'); await T.sees('Pilih satu file baru'); return true; }), true);
+  assert.equal(await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=sauto]').click(); await T.sees('Pilih satu file baru'); return true; }), true);
   assert.deepEqual(tab.errors, []);
 });
 
@@ -670,7 +726,7 @@ e2e('password: terenkripsi di penyimpanan, terkunci, password salah ditolak', as
 e2e('master password pendek atau tidak sama ditolak', async t => {
   const { run } = await laci(t);
   await run(async () => {
-    await T.click('Password');
+    await T.click('Password'); await T.click('Buat kunci');
     await T.fill({ fresh: 'dua belas huruf', again: 'dua belas hurug' }); await T.click('Buat master password'); await T.sees('tidak sama');
     document.querySelector('.gate').noValidate = true;
     await T.fill({ fresh: 'pendek', again: 'pendek' }); await T.click('Buat master password'); await T.sees('minimal 12 karakter');
@@ -1232,7 +1288,7 @@ e2e('bintang di kepala halaman bergerak terus, dan diam jika dimatikan atau anim
 e2e('Tugas: dicari di tempat, termasuk yang sudah selesai, dan hanya satu tombol tambah', async t => {
   const { tab, run } = await laci(t);
   await run(() => T.click('Tugas'));
-  await run(() => T.sees('Belum ada tugas.'));
+  await run(() => T.sees('Belum ada tugas'));
   await run(() => { localStorage['laci-open'] = JSON.stringify({ items: [['Beli beras', 0], ['Bayar listrik', 0], ['Beli telur', 5]].map(([title, done], i) => ({ id: 't' + i, type: 'task', title, note: i === 1 ? 'token' : '', due: '', done, updated: i + 1 })), deleted: {}, labels: [], lastBackup: Date.now() }); });
   await tab.open();
   await run(() => T.click('Tugas'));

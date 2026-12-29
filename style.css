@@ -1,4 +1,7 @@
+/* National Park, lisensi OFL (huruf-lisensi.txt). Hanya untuk judul, sampul, dan angka besar. */
+@font-face { font-family: "Laci Judul"; src: url(huruf.woff) format("woff"); font-weight: 600 900; font-display: swap; }
 :root {
+  --judul: "Laci Judul", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --night: #17206b; --map: #cfdefc; --sheet: #fff; --ink: #101a4d; --muted: #4f5a80;
   --wash: #f5f7ff; --edge: #7c88b0; --cobalt: #2f45c5; --fox: #ff7a33; --late: #b0123c; --soft: #edf1fd;
   --field: #fff; --hint: #5a668c; --button: #e2e9fc; --button-hover: #cfdafa; --month-hover: #b9ccf8; --notice: #fff0b8; --on-fox: #101a4d;
@@ -18,8 +21,8 @@
 body { background: var(--night); color: var(--ink); min-height: 100dvh; }
 .sprite { position: absolute; width: 0; height: 0; }
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-h1 { font-size: 2rem; line-height: 1.1; font-weight: 800; letter-spacing: -.03em; text-wrap: balance; }
-h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.01em; }
+h1 { font: 800 2rem/1.05 var(--judul); letter-spacing: -.01em; text-wrap: balance; }
+h2 { font: 700 1.25rem/1.3 var(--judul); }
 :focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
 
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -75,7 +78,7 @@ main > * { max-width: 760px; margin-inline: auto; }
 #view { margin-block-start: 32px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 #view header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 /* Kepala halaman: langit malam dan rubah dengan pose sesuai isinya. Di Hari ini menyambung ke deretan hari. */
-#view header { position: relative; min-height: 132px; padding: 16px 152px 16px 20px; border-radius: 14px; color: #fff; background: linear-gradient(120deg, var(--night), #3448cf); }
+#view header { position: relative; min-height: 132px; padding: 16px 152px 16px 20px; border-radius: 14px; color: #fff; background: linear-gradient(120deg, var(--night), #3448cf) var(--night); }
 /* Langitnya lapisan sendiri: hanya digeser, tidak digambar ulang tiap saat, jadi ringan untuk HP. */
 .sky { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .sky::before { content: ""; position: absolute; inset: 0 0 0 -360px; background: url(langit.svg); animation: drift 24s var(--since) linear infinite; }
@@ -84,7 +87,8 @@ main > * { max-width: 760px; margin-inline: auto; }
 :root[data-still] .sky::before, :root[data-still] .sky i { animation: none; }
 @keyframes drift { to { transform: translateX(360px); } }
 @keyframes meteor { 0%, 78% { opacity: 0; transform: rotate(-24deg); } 81% { opacity: 1; } 90%, 100% { opacity: 0; transform: rotate(-24deg) translateX(-300px); } }
-#view header h1 { position: relative; }
+.heading { position: relative; display: grid; gap: 6px; }
+.heading p { color: #dfe5ff; }
 #view header::after { content: ""; position: absolute; right: 16px; bottom: 0; width: 117px; height: 135px; background: url(rubah.svg) top / 100% no-repeat; transform-origin: bottom; }
 #view header[data-type=task]::after { background-image: url(rubah-tugas.svg); }
 #view header[data-type=note]::after { background-image: url(rubah-catatan.svg); }
@@ -103,7 +107,7 @@ main > * { max-width: 760px; margin-inline: auto; }
 /* Rubah melompat saat semua tugas hari ini selesai atau komik tamat. */
 #view header.cheer::after { animation: jump .45s cubic-bezier(.3, .7, .4, 1) 2; }
 @keyframes jump { 40% { transform: translateY(-14px) rotate(-5deg); } 75% { transform: scaleY(.95); } }
-#view section { display: grid; gap: 4px; margin-top: 4px; }
+#view section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
 .add { position: relative; display: flex; align-items: center; gap: 8px; }
 .add svg { width: 20px; height: 20px; stroke-width: 2.2; }
 
@@ -114,7 +118,7 @@ main > * { max-width: 760px; margin-inline: auto; }
 .week button[aria-pressed=true] { z-index: 0; color: var(--cobalt); } /* lacinya lewat di belakang angka hari lain */
 .week button[aria-pressed=true]::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--sheet); }
 .week span { font-size: min(.875rem, 4vw); }
-.week b { font-size: min(1.25rem, 6vw); line-height: 1.2; font-weight: 650; color: #fff; font-variant-numeric: tabular-nums; }
+.week b { font-family: var(--judul); font-size: min(1.25rem, 6vw); line-height: 1.2; font-weight: 650; color: #fff; font-variant-numeric: tabular-nums; }
 .week [aria-pressed=true] b { color: var(--ink); }
 .week .count { min-width: 22px; padding: 0 6px; border-radius: 11px; line-height: 22px; background: var(--fox); color: var(--on-fox); font-weight: 600; }
 
@@ -135,6 +139,50 @@ progress { appearance: none; width: min(100%, 220px); height: 4px; margin-top: 6
 ::-webkit-progress-bar { background: var(--button); }
 ::-webkit-progress-value { background: var(--cobalt); }
 ::-moz-progress-bar { background: var(--cobalt); }
+.rest { justify-self: start; margin-top: 8px; color: var(--cobalt); font-weight: 600; }
+mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-shadow: 0 0 0 2px var(--notice); }
+
+/* Rak komik. Sampulnya dibuat dari judul: enam warna, empat motif, dengan punggung buku di kiri. */
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr)); gap: 20px 12px; }
+.comic { display: flex; flex-direction: column; min-width: 0; }
+.comic .open { display: flex; flex-direction: column; padding: 0; border-radius: 4px 10px 10px 4px; }
+.comic .sub { margin-top: 6px; }
+.comic .sub b { font-size: inherit; }
+.comic progress { width: 100%; }
+.acts { display: flex; gap: 8px; margin-top: 8px; }
+.acts > * { flex: 1; display: grid; place-items: center; min-width: 0; min-height: 44px; padding: 0; border-radius: 8px; background: var(--button); color: var(--ink); text-decoration: none; font-weight: 600; }
+.cover { position: relative; isolation: isolate; display: block; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; padding: 12px 8px 8px 14px; border-radius: inherit; background-color: var(--book); color: var(--on-book); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
+.cover::before { content: ""; position: absolute; z-index: -1; inset: 45% 0 0; background: var(--motif); }
+.cover::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: rgb(5 8 30 / .22); }
+.cover .title { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font: 700 1.25rem/1.1 var(--judul); }
+.cover .small { font-size: 1rem; }
+.cover .tiny { font-size: .875rem; }
+.cover .state { position: absolute; right: 6px; bottom: 6px; padding: 1px 8px; border-radius: 6px; background: var(--sheet); color: var(--ink); font-size: .875rem; }
+.cover img { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+[data-c="0"] { --book: #ff7a33; --tone-2: #ffa564; --on-book: #101a4d; }
+[data-c="1"] { --book: #2a3aa8; --tone-2: #4d63e6; --on-book: #fff; }
+[data-c="2"] { --book: #ffd36b; --tone-2: #ffb03d; --on-book: #101a4d; }
+[data-c="3"] { --book: #a11440; --tone-2: #d43b68; --on-book: #fff; }
+[data-c="4"] { --book: #a9d6ff; --tone-2: #6fb1f5; --on-book: #101a4d; }
+[data-c="5"] { --book: #17604f; --tone-2: #2f957a; --on-book: #fff; }
+[data-c=photo] { --book: #101a4d; --on-book: #fff; }
+[data-m="0"] { --motif: repeating-conic-gradient(from -90deg at 60% 110%, var(--tone-2) 0 5deg, transparent 0 13deg); } /* garis kecepatan */
+[data-m="1"] { --motif: radial-gradient(circle at 72% 78%, var(--tone-2) 0 44px, transparent 45px); } /* bulan */
+[data-m="2"] { --motif: radial-gradient(var(--tone-2) 32%, transparent 35%) 0 0 / 12px 12px; } /* titik cetak */
+[data-m="3"] { --motif: conic-gradient(from 135deg at 68% 22%, var(--tone-2) 90deg, transparent 0), conic-gradient(from 135deg at 22% 52%, var(--tone-2) 90deg, transparent 0); } /* gunung */
+/* Judul di atas gambar sendiri selalu punya alas, apa pun gambarnya. */
+[data-c=photo] .title { position: absolute; inset: auto 0 0; padding: 6px 8px 8px 14px; -webkit-line-clamp: 2; background: #101a4d; }
+[data-c=photo] .state { top: 6px; bottom: auto; }
+.strip .shelf { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(7rem, 1fr); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -5px; padding: 5px; }
+.preview { width: 48px; height: 72px; border-radius: 3px 6px 6px 3px; background: var(--soft); overflow: hidden; }
+.preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.field .name { font-size: .875rem; font-weight: 600; }
+.field .upload { position: relative; display: grid; place-items: center; min-height: 44px; padding: 0 14px; border-radius: 8px; background: var(--button); font-size: 1rem; font-weight: 400; cursor: pointer; }
+.upload input[type=file] { position: absolute; inset: 0; min-height: 0; opacity: 0; cursor: pointer; }
+.upload:has(:focus-visible) { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+.mark { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: 4px; border-radius: 10px; background-color: var(--book); color: var(--on-book); font: 700 1.25rem/1 var(--judul); }
+
 .more { display: grid; place-items: center; width: 44px; padding: 0; margin-right: -10px; }
 .sort { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--muted); font-size: .875rem; }
 .sort select { width: auto; font-size: 1rem; color: var(--ink); }
@@ -186,6 +234,10 @@ summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 .pin { position: absolute; top: 14px; right: 14px; display: grid; }
 .note:has(.pin) { padding-right: 44px; }
 .check { display: flex; align-items: center; cursor: pointer; }
+/* Daftar centang: tepi bawahnya bergerigi seperti struk. */
+.receipt { padding-bottom: 26px; border-radius: 4px 4px 0 0; }
+.receipt:not(:focus-visible) { mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%; }
+.tally { align-self: end; padding-top: 6px; border-top: 1.5px dashed color-mix(in srgb, var(--tone, var(--muted)) 45%, transparent); font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tag { font-size: .875rem; color: var(--tone); font-weight: 600; }
 [data-tint] { background: var(--tint, var(--soft)); }
 [data-tint="0"] { --tint: #fff0b8; --tone: #6b5200; }
@@ -207,11 +259,31 @@ summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
   [data-tint="7"] { --tint: #3f4418; --tone: #d5dc86; }
 }
 
+/* Balon ucapan: ekornya menunjuk rubah di kepala halaman. */
+.say { position: relative; display: grid; gap: 8px; margin-top: 6px; padding: 18px 20px 20px; border-radius: 14px; background: var(--soft); }
+.say::before { content: ""; position: absolute; right: 58px; top: -15px; width: 26px; height: 16px; background: inherit; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.join + .say::before { display: none; } /* di Hari ini ada kolom isian di antaranya */
+.say p { max-width: 52ch; color: var(--muted); }
+.say .chips { margin-top: 6px; }
+.say button { white-space: normal; background: var(--button); font-weight: 600; }
+.say button[data-tint] { background: var(--tint); color: var(--tone); }
+.points { display: grid; gap: 14px; padding: 4px 0; }
+.points li { display: flex; gap: 12px; }
+.points svg { color: var(--cobalt); }
+
 .empty { color: var(--muted); padding: 20px 0; max-width: 46ch; }
 .notice { background: var(--notice); border-radius: 8px; padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .join { display: flex; gap: 8px; }
 .join input { flex: 1; min-width: 0; }
-.setting { justify-items: start; max-width: 60ch; }
+.panels { display: grid; }
+.setting + .setting { border-top: 1px solid var(--button); }
+.setting summary { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; min-height: 68px; padding: 10px 0; list-style: none; }
+.setting summary::-webkit-details-marker { display: none; }
+.setting summary h2 { color: var(--ink); }
+.setting summary span { grid-row: 2; font-size: .875rem; }
+.setting summary::after { content: ""; grid-area: 1 / 2 / 3; width: 9px; height: 9px; margin-right: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+.setting[open] summary::after { transform: rotate(-135deg); }
+.inside { display: grid; gap: 4px; justify-items: start; max-width: 60ch; padding-bottom: 20px; }
 .setting p { color: var(--muted); }
 .setting button { margin-top: 8px; }
 
@@ -254,6 +326,7 @@ dialog[open]::backdrop { animation: fade .18s; }
 @keyframes pop { from { opacity: 0; transform: translateY(8px); } }
 @keyframes fade { from { opacity: 0; } }
 dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
+.more-fields { display: grid; gap: 16px; padding-top: 4px; }
 .field { display: grid; gap: 6px; }
 .field label { font-size: .875rem; font-weight: 600; }
 .date { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); background: var(--field); white-space: normal; text-align: left; }
@@ -281,12 +354,16 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
 #toast { position: fixed; z-index: 5; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--sheet); }
 #toast:not(:has(span)) { display: none; }
 #toast button { background: var(--sheet); color: var(--ink); flex: none; }
-#remind { position: fixed; z-index: 4; right: 24px; bottom: 24px; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--notice); color: var(--ink); box-shadow: 0 8px 28px rgb(5 8 30 / .35); animation: pop .24s cubic-bezier(.2, .8, .2, 1); }
-#remind[hidden], body:has(> #toast span) #remind { display: none; } /* pesan yang baru muncul didahulukan */
+#remind { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--notice); color: var(--ink); }
+#remind span { flex: 1; }
 #remind button { flex: none; background: var(--sheet); }
 #remind .quiet { display: grid; place-items: center; width: 44px; padding: 0; background: none; color: var(--ink); }
-body:has(#remind:not([hidden])) main { padding-bottom: 104px; } /* baris terakhir tetap bisa digulir ke atasnya */
 
+@media (min-width: 721px) {
+  .shelf { grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); }
+  .strip .shelf { grid-auto-columns: minmax(8rem, 1fr); }
+  .gate .say::before { display: none; }
+}
 @media (max-width: 720px) {
   #app { display: block; padding-bottom: calc(72px + env(safe-area-inset-bottom)); background: var(--sheet); min-height: 100dvh; }
   main { overflow-x: clip; } /* isi yang masuk dari kanan tidak melebarkan halaman */
@@ -320,12 +397,12 @@ body:has(#remind:not([hidden])) main { padding-bottom: 104px; } /* baris terakhi
   .calendar { padding: 8px 4px; }
   .days { padding: 4px; gap: 2px; }
   .list:has(.quiet:not(.more)) { gap: 16px; }
-  .row:has(.quiet:not(.more)) .open { flex-basis: 100%; }
+  .row:has(.quiet:not(.more)) .open { flex-basis: calc(100% - 64px); }
+  .say::before { right: 40px; }
+  .strip .shelf { margin-inline: -16px; padding-inline: 16px; scroll-padding: 16px; }
   .field .join:has(button + button) { flex-wrap: wrap; }
   .field .join:has(button + button) input { flex-basis: 100%; }
   #toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
-  #remind { left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); }
-  #remind span { flex: 1; }
   body:has(.add) #toast { bottom: calc(154px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { transition: none !important; animation: none !important; } }
