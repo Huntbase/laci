@@ -1,4 +1,4 @@
-import { createLock, seal, openVault, openWithKey, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, REPEATS, split } from './vault.js';
+import { createLock, seal, openVault, openWithKey, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, REPEATS, split, quickDate, calendarLink, calendarFile, fromCsv, isList, hasBox, toList, clearList, tickLine } from './vault.js';
 
 const STORE = 'laci-vault'; // password, terenkripsi
 const OPEN = 'laci-open'; // tugas, komik, catatan: tanpa enkripsi supaya terbuka tanpa password
@@ -6,6 +6,7 @@ const IDLE = 5 * 60_000;
 const CLIP = 30_000;
 const STILL = 'laci-still'; // rubah dan bintang tidak bergerak
 const LATER = 'laci-nanti'; // kapan pengingat backup ditutup di perangkat ini
+const SORT = 'laci-urut'; // komik diurutkan dari yang terakhir dibaca
 const DAY = 86_400_000;
 const STATUS = ['Dibaca', 'Rencana', 'Jeda', 'Tamat', 'Berhenti'];
 const SECTIONS = ['task', 'note', 'comic', 'password']; // urutan menu dan hasil pencarian
@@ -19,7 +20,7 @@ let data = JSON.parse(localStorage.getItem(OPEN)) ?? emptyData();
 let vault, lock, gateForm; // vault dan lock hanya terisi saat bagian Password terbuka
 let page = history.state?.page ?? 'today', day = 0, lastActive = Date.now(), clipDue = 0, drawnOn, drawn;
 let queue = Promise.resolve(true), unsaved = false; // unsaved: password terbaru belum tertulis ke penyimpanan
-const filter = { comic: '', note: '' }, find = { task: '', comic: '', note: '' };
+const filter = { comic: '', note: '' }, find = { task: '', comic: '', note: '', password: '' };
 
 // ---------- alat bantu ----------
 function h(tag, props, ...kids) {
@@ -85,6 +86,7 @@ function save() {
         }
         localStorage.setItem(STORE, await seal(vault, lock));
         unsaved = false;
+        if (!failed) await writeAuto();
       }
     } catch (e) { failed = e; }
     return failed ? saveFailed(failed) : true; // di dalam antrean supaya tidak tertimpa pesan dari pemanggil
@@ -101,6 +103,7 @@ function put(item, changes) {
   // Selalu lebih baru dari versi sebelumnya, juga jika versi itu dari perangkat yang jamnya lebih cepat.
   const next = { ...item, ...changes, updated: Math.max(Date.now(), (current.updated ?? 0) + 1) };
   next.id ??= crypto.randomUUID();
+  if (next.type === 'comic' && changes?.chapter != null && changes.chapter !== current.chapter) next.read = next.updated;
   box.items = [...box.items.filter(i => i.id !== next.id), next];
   if (next.label && !data.labels.includes(next.label)) data.labels.push(next.label);
   return save();
@@ -264,6 +267,12 @@ function labelField(base, label, value) {
   } }, h('option', { value: '' }, 'Tanpa jenis'), known.map(l => h('option', { value: l, selected: l === value }, l)), h('option', { value: NEW_LABEL }, 'Buat jenis baru…'));
   return h('div', { className: 'field' }, h('label', { htmlFor: base.id }, label), select, fresh);
 }
+// Tombol Lihat di sebelah kolom password, dan fungsi untuk membukanya dari luar.
+function peek(input) {
+  const button = btn('Lihat', () => reveal(input.type === 'password'));
+  const reveal = on => { input.type = on ? 'text' : 'password'; button.textContent = on ? 'Tutup' : 'Lihat'; };
+  return [button, reveal];
+}
 function field([name, label, opt], value = '') {
   const id = `f-${name}`, { area, options, secret, labels, check, ...rest } = opt;
   const base = { id, name, autocomplete: 'off', ...rest };
@@ -274,8 +283,7 @@ function field([name, label, opt], value = '') {
   if (labels) return labelField(base, label, value);
   if (rest.type === 'date') return dateField(base, label, value);
   const input = h('input', { ...base, ...(secret && { type: 'password', autocomplete: 'new-password' }), value });
-  const show = secret && btn('Lihat', () => reveal(input.type === 'password'));
-  const reveal = on => { input.type = on ? 'text' : 'password'; show.textContent = on ? 'Tutup' : 'Lihat'; };
+  const [show, reveal] = secret ? peek(input) : [];
   return h('div', { className: 'field' }, h('label', { htmlFor: id }, label),
     secret ? h('div', { className: 'join' }, input, show, btn('Buat acak', () => {
       if (input.value && !confirm('Ganti password di kolom ini dengan yang baru?')) return;
@@ -324,7 +332,10 @@ function edit(type, item, preset) {
   openDialog(item ? `Ubah ${name}` : `Tambah ${name}`, fields.map(f => field(f, source[f[0]] ?? '')), 'Simpan', values => {
     values.title = values.title.trim();
     if (!values.title) throw new Error('Isi namanya dulu.');
-    if (type === 'note') values.pinned = 'pinned' in values;
+    if (type === 'note') {
+      values.pinned = 'pinned' in values;
+      if (isList(item?.body) && hasBox(values.body)) values.body = toList(values.body); // baris baru di daftar centang ikut mendapat kotak
+    }
     if (type === 'task') {
       if (values.repeat === ONCE) values.repeat = '';
       if (values.repeat) values.due ||= today();
@@ -340,7 +351,7 @@ function edit(type, item, preset) {
     if ('url' in values && (values.url = safeUrl(values.url)) === null) throw new Error('Tautan tidak valid. Contoh: contoh.com/halaman');
     // Yang baru dibuat langsung terlihat: catatan ada di halaman pertama, komik di urutan abjadnya.
     if (!item && type in find) find[type] = '';
-    if (!item) part = type === 'comic' ? Math.floor(of(type).filter(c => (!filter.comic || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE.comic) : 0;
+    if (!item) part = type === 'comic' && !localStorage.getItem(SORT) ? Math.floor(of(type).filter(c => (!filter.comic || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE.comic) : 0;
     put(item ?? { type }, values);
   }, {
     secret: type === 'password',
@@ -361,9 +372,10 @@ function openShared(shared) {
 
 // ---------- baris ----------
 function opener(type, i, sub) {
-  const b = btn('', () => edit(type, i), { className: 'open', 'data-k': `o${i.id}` });
+  const b = btn('', () => type === 'note' ? readNote(i) : edit(type, i), { className: 'open', 'data-k': `o${i.id}` });
   b.append(h('span', { className: 'title' }, i.title));
   if (sub) b.append(h('span', { className: 'sub' }, sub));
+  if (MENU[type]) onHold(b, () => itemMenu(i));
   return b;
 }
 const link = i => safeUrl(i.url ?? '') && h('a', { href: safeUrl(i.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Buka ${i.title}` }, 'Buka');
@@ -386,6 +398,11 @@ function ticked(li, save, last) {
   tickTimer = setTimeout(() => { if (li.isConnected) { render(); if (last) cheer(); } }, 650);
 }
 function finish(i, done, li) {
+  // Dicentang sebelum waktunya, jadwalnya akan terus melompat maju dan tugasnya hilang dari Hari ini.
+  if (done && i.repeat && i.due > today()) {
+    li.querySelector('input').checked = false;
+    return toast(`Belum waktunya. "${i.title}" bisa dicentang mulai ${niceDate(i.due)}.`);
+  }
   const last = done && i.due && i.due <= today() && !of('task').some(t => t.id !== i.id && !t.done && t.due && t.due <= today());
   if (!done || !i.repeat) {
     if (!done) return put(i, { done: 0 });
@@ -427,38 +444,99 @@ function onHold(el, open) {
   for (const e of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(e, stop);
   el.addEventListener('contextmenu', e => { e.preventDefault(); stop(); start(); });
 }
-function noteMenu(note) {
-  const now = () => data.items.find(i => i.id === note.id) ?? note; // bisa berubah dari tab lain selagi menu terbuka
-  const { pinned } = now();
-  const act = run => () => { dialog.close(); run(now()); };
+const latest = note => data.items.find(i => i.id === note.id) ?? note; // bisa berubah dari tab lain selagi dialognya terbuka
+// Catatan dibuka untuk dibaca dulu, supaya isinya tidak berubah tanpa sengaja.
+function readNote(note) {
+  dialog.replaceChildren(h('div', { className: 'reader', 'data-tint': tint(note.label) },
+    note.label && h('span', { className: 'tag' }, note.label),
+    h('h2', { id: 'dialog-title', tabIndex: -1, autofocus: true }, note.title), // fokus di atas, supaya catatan panjang tidak langsung tergulir ke tombolnya
+    isList(note.body) ? checklist(note) : note.body && h('p', null, note.body),
+    h('div', { className: 'actions' }, listButton(note), btn('Tutup', () => dialog.close(), { className: 'quiet end' }),
+      btn('Ubah', () => { dialog.close(); edit('note', latest(note)); }, { className: 'main' }))));
   returnTo = `o${note.id}`;
+  if (!dialog.open) dialog.showModal();
+}
+function checklist(note) {
+  return h('ul', { className: 'checks' }, note.body.split('\n').map((line, n) => line.trim() && h('li', null, h('label', { className: 'check' },
+    h('input', { type: 'checkbox', checked: line.startsWith('☑'), onchange: () => {
+      const now = latest(note);
+      // Isinya diubah tab lain: tampilkan dulu yang baru, jangan mencentang baris yang salah.
+      if (now.body?.split('\n')[n]?.slice(1) !== line.slice(1)) return readNote(now);
+      put(now, { body: tickLine(now.body, n) });
+      dialog.querySelector('.actions').firstChild.replaceWith(listButton(latest(note)));
+    } }), h('span', null, line.replace(/^[☐☑] ?/, ''))))));
+}
+// Teks biasa bisa dijadikan daftar centang. Daftar yang sudah dicentang bisa dipakai lagi dari awal.
+function listButton(note) {
+  const change = run => { const now = latest(note); put(now, { body: run(now.body) }); readNote(latest(note)); toast(run === toList ? 'Dijadikan daftar centang.' : 'Semua centang dikosongkan.', 'Urungkan', () => { dialog.close(); put(now); }); };
+  const [text, run] = !isList(note.body) ? ['Jadikan daftar', toList] : ['Kosongkan', clearList];
+  return h('button', { type: 'button', className: 'quiet', hidden: run === toList ? !note.body?.trim() : !note.body.includes('☑'), onclick: () => change(run) }, text);
+}
+// Tunda atau majukan. Tanggal awal tugas berulang tetap, supaya hari ulangannya tidak ikut bergeser.
+function reschedule(tasks, due) {
+  for (const i of tasks) put(i, { due, ...(i.repeat && { anchor: i.anchor || i.due || due }) });
+  toast(`${tasks.length === 1 ? `"${tasks[0].title}"` : `${tasks.length} tugas`} dipindah ke ${due === today() ? 'hari ini' : niceDate(due)}.`, 'Urungkan', () => { for (const i of tasks) put(i); });
+}
+// Laci tidak bisa memberi tahu saat tertutup, jadi pengingatnya dititipkan ke kalender.
+function toCalendar(task) {
+  const GOOGLE = 'Google Kalender', OTHER = 'Kalender lain (file .ics)';
+  openDialog('Tambah ke kalender', [
+    h('p', null, `"${task.title}", ${niceDate(task.due)}${task.repeat ? `, ${task.repeat.toLowerCase()}` : ''}.`),
+    field(['time', 'Jam', { type: 'time', required: true }], '08:00'),
+    field(['where', 'Kalender', { options: 'standalone' in navigator ? [OTHER, GOOGLE] : [GOOGLE, OTHER] }]), // iPhone membuka file .ics langsung
+    h('p', { className: 'hint' }, 'Google Kalender menerima judul dan keterangan tugas ini. Jika tugasnya diubah di Laci, kalender tidak ikut berubah.'),
+  ], 'Tambahkan', ({ time, where }) => {
+    if (where === GOOGLE) return void window.open(calendarLink(task, time), '_blank', 'noopener');
+    download(calendarFile(task, time), 'text/calendar', 'laci-tugas.ics');
+    toast('File kalender dibuat. Buka filenya untuk menambahkannya ke kalender.');
+  });
+}
+const MENU = {
+  note: i => [[i.pinned ? 'unpin' : 'pin', i.pinned ? 'Lepas sematan' : 'Sematkan', now => { put(now, { pinned: !i.pinned }); toast(i.pinned ? 'Sematan dilepas.' : 'Catatan disematkan di atas.'); }]],
+  task: i => i.done ? [] : [['today', 'Pindah ke hari ini', 0], ['calendar', 'Pindah ke besok', 1], ['calendar', 'Pindah ke 7 hari lagi', 7]].filter(([, , n]) => today(n) !== i.due).map(([name, text, n]) => [name, text, now => reschedule([now], today(n))]).concat(i.due ? [['calendar', 'Tambah ke kalender', toCalendar]] : []),
+  comic: i => STATUS.filter(s => s !== i.status).map(s => ['comic', `Tandai ${s}`, now => { put(now, { status: s }); toast(`${i.title}: ${s}.`, 'Urungkan', () => put(now)); }]),
+};
+function itemMenu(note, from = `o${note.id}`) {
+  const actions = MENU[note.type](latest(note));
+  const act = run => () => { dialog.close(); run(latest(note)); };
+  returnTo = from;
   const entry = (name, text, run, props) => { const b = btn('', act(run), props); b.append(icon(name), text); return b; };
   dialog.replaceChildren(h('div', { className: 'menu' }, h('h2', { id: 'dialog-title' }, note.title),
-    entry(pinned ? 'unpin' : 'pin', pinned ? 'Lepas sematan' : 'Sematkan', i => { put(i, { pinned: !pinned }); toast(pinned ? 'Sematan dilepas.' : 'Catatan disematkan di atas.'); }),
-    h('hr'),
+    actions.map(a => entry(...a)), actions.length > 0 && h('hr'),
     entry('trash', 'Hapus', remove, { className: 'danger' }),
     btn('Batal', () => dialog.close(), { className: 'quiet' })));
   dialog.showModal();
 }
 
+const withBar = (i, b) => {
+  if (i.chapter && i.total) b.append(h('progress', { max: i.total, value: i.chapter, 'aria-hidden': 'true' })); // angkanya sudah tertulis di atasnya
+  return b;
+};
+// Dihitung di perangkat ini saja, saat bagian Password terbuka.
+const withWarning = (i, b) => {
+  const twin = vault.items.find(o => o.id !== i.id && o.type === 'password' && o.secret === i.secret);
+  const text = twin ? `Sama dengan password ${twin.title}` : i.secret?.length < 12 ? 'Terlalu pendek, kurang dari 12 karakter' : '';
+  if (text) b.append(h('span', { className: 'sub late' }, text));
+  return b;
+};
 const rows = {
   task: i => h('li', { className: i.done ? 'row done' : 'row' },
     h('label', { className: 'tick' }, h('input', { type: 'checkbox', checked: !!i.done, 'aria-label': `Selesai: ${i.title}`, 'data-k': `c${i.id}`, onchange: e => finish(i, e.target.checked, e.target.closest('li')) })),
     opener('task', i, [i.repeat, i.note].filter(Boolean).join('. ')),
-    i.due && (search.value.trim() || i.due !== today(page === 'today' ? day : 0)) && h('span', { className: !i.done && i.due < today() ? 'when late' : 'when' }, i.due === today() ? 'Hari ini' : page === 'today' && !i.done && i.due < today() ? `Terlambat ${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari` : niceDate(i.due))),
+    i.due && (search.value.trim() || i.due !== today(page === 'today' ? day : 0)) && h('span', { className: !i.done && i.due < today() ? 'when late' : 'when' }, i.due === today() ? 'Hari ini' : page === 'today' && !i.done && i.due < today() ? `Terlambat ${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari` : niceDate(i.due)),
+    !i.done && h('button', { type: 'button', className: 'quiet more', 'aria-label': `Pilihan untuk ${i.title}`, 'data-k': `m${i.id}`, onclick: () => itemMenu(i, `m${i.id}`) }, icon('more'))),
   comic: i => h('li', { className: 'row' },
-    opener('comic', i, i.chapter ? [`${i.status}, chapter `, h('b', null, String(i.chapter)), i.total ? ` dari ${i.total}` : ''] : i.status),
+    withBar(i, opener('comic', i, i.chapter ? [`${i.status}, chapter `, h('b', null, String(i.chapter)), i.total ? ` dari ${i.total}` : ''] : i.status)),
     i.status !== 'Tamat' && btn('+1', () => read(i), { 'aria-label': `Tambah satu chapter ${i.title}`, 'data-k': `n${i.id}` }),
     link(i)),
   password: i => h('li', { className: 'row' },
-    opener('password', i, i.user),
+    withWarning(i, opener('password', i, i.user)),
     i.user && btn('Salin user', () => copy(i.user, 'Username'), { className: 'quiet' }),
     btn('Salin password', () => copy(i.secret, 'Password', true)),
     link(i)),
   note: i => {
     const b = opener('note', i, i.body);
     b.classList.add('note');
-    onHold(b, () => noteMenu(i));
     b.dataset.tint = tint(i.label);
     if (i.label) b.prepend(h('span', { className: 'tag' }, i.label));
     if (i.pinned) b.append(h('span', { className: 'pin', role: 'img', 'aria-label': 'Disematkan' }, icon('pin')));
@@ -467,7 +545,8 @@ const rows = {
 };
 const tint = label => label ? data.labels.indexOf(label) % 8 : 'none';
 const list = (type, items) => h('ul', { className: type === 'note' ? 'notes' : 'list' }, items.map(rows[type]));
-const group = (title, type, items) => items.length ? h('section', null, h('h2', null, title), list(type, items)) : null;
+const group = (title, type, items, action) => items.length ? h('section', null, action ? h('div', { className: 'headline' }, h('h2', null, title), action) : h('h2', null, title), list(type, items)) : null;
+const doneFold = done => done.length ? h('details', { open: doneOpen, ontoggle: e => { doneOpen = e.target.open; } }, h('summary', null, `Selesai (${done.length})`), list('task', done)) : null;
 const empty = text => h('p', { className: 'empty' }, text);
 const head = (title, type, pose = type) => h('header', { 'data-type': pose ?? '' }, sky(), h('h1', null, title), type && h('button', { type: 'button', className: 'main add', 'data-k': 'add', onclick: () => edit(type) }, icon('plus'), h('span', null, `Tambah ${FORMS[type].name}`)));
 const chips = (type, names) => slide(h('div', { className: 'chips slide', role: 'group', 'aria-label': 'Saring', 'data-type': type }, ['', ...names].map(n =>
@@ -529,11 +608,16 @@ function finder(type, items, none, draw) {
 }
 
 function quickAdd(due) {
-  const input = h('input', { name: 'title', placeholder: `Tambah tugas untuk ${due === today() ? 'hari ini' : niceDate(due)}`, 'aria-label': 'Tugas baru', autocomplete: 'off', 'data-k': 'quick' });
+  const input = h('input', { name: 'title', placeholder: due === today() ? 'Misalnya: beli beras besok' : `Tambah tugas untuk ${niceDate(due)}`, 'aria-label': 'Tugas baru', autocomplete: 'off', 'data-k': 'quick' });
   return h('form', { className: 'join', onsubmit: e => {
     e.preventDefault();
     const title = input.value.trim();
-    if (title) { input.value = ''; put({ type: 'task' }, { title, due }); }
+    if (!title) return;
+    input.value = '';
+    const read = quickDate(title, today(), due), item = { id: crypto.randomUUID(), type: 'task' };
+    put(item, { ...read, ...(read.repeat && { anchor: read.due }) });
+    // Bisa salah menebak, jadi hasilnya selalu disebutkan dan bisa dibatalkan.
+    if (read.title !== title) toast(`"${read.title}" dijadwalkan ${niceDate(read.due)}${read.repeat ? `, ${read.repeat.toLowerCase()}` : ''}.`, 'Bukan tanggal', () => put(latest(item), { title, due, repeat: '' }));
   } }, input, h('button', null, 'Tambah'));
 }
 
@@ -572,24 +656,34 @@ function sky() {
 }
 
 // Pengingat backup: mengambang di Hari ini. Setelah ditutup, baru muncul lagi 14 hari kemudian.
-const remindText = h('span');
-const remind = h('div', { id: 'remind', role: 'status', hidden: true }, remindText, btn('Simpan backup', () => backup()),
-  h('button', { type: 'button', className: 'quiet', 'aria-label': 'Tutup pengingat backup', onclick: () => { localStorage.setItem(LATER, String(Date.now())); showRemind(); } }, icon('close')));
+// Di Safari iPhone, cara memasangnya didahulukan karena di sana datanya bisa terhapus lebih cepat.
+const inSafari = navigator.standalone === false;
+const remindText = h('span'), remindGo = btn('', () => inSafari ? showInstall() : backup());
+const remind = h('div', { id: 'remind', role: 'status', hidden: true }, remindText, remindGo,
+  h('button', { type: 'button', className: 'quiet', 'aria-label': 'Tutup pengingat', onclick: () => { localStorage.setItem(LATER, String(Date.now())); showRemind(); } }, icon('close')));
 document.body.append(remind);
 function showRemind() {
   const old = at => Date.now() - at > 14 * DAY;
-  remindText.textContent = data.lastBackup ? 'Backup sudah lebih dari 14 hari.' : 'Data belum dibackup.';
-  remind.hidden = !(page === 'today' && !search.value.trim() && data.items.length && old(data.lastBackup) && old(Number(localStorage.getItem(LATER))));
+  remindText.textContent = inSafari ? 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka.' : data.lastBackup ? 'Backup sudah lebih dari 14 hari.' : 'Data belum dibackup.';
+  remindGo.textContent = inSafari ? 'Cegah' : 'Simpan backup';
+  remind.hidden = !(page === 'today' && !search.value.trim() && (inSafari || data.items.length && old(data.lastBackup)) && old(Number(localStorage.getItem(LATER))));
 }
 
 // ---------- halaman ----------
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || a.updated - b.updated;
 const recent = (a, b) => b.updated - a.updated;
+// Urutannya tetap selama halamannya terbuka: jika +1 memindahkan barisnya, ketukan kedua mengenai komik lain.
+let readOrder;
+function lastRead(comics) {
+  const at = c => c.read ?? c.updated;
+  readOrder ??= comics.toSorted((a, b) => at(b) - at(a)).map(c => c.id);
+  return comics.toSorted((a, b) => readOrder.indexOf(a.id) - readOrder.indexOf(b.id)); // yang baru belum punya urutan (-1), jadi di atas
+}
 const pages = {
   today: { name: 'Hari ini', icon: 'today', draw() {
     const now = today(), shown = today(day), tasks = of('task').filter(t => t.due);
     const on = date => t => t.due === date || (date === now && !t.done && t.due < now); // yang terlambat ikut hari ini
-    const due = tasks.filter(on(shown)).sort((a, b) => !!a.done - !!b.done || byDue(a, b));
+    const due = tasks.filter(on(shown)).sort(byDue), open = due.filter(t => !t.done), done = due.filter(t => t.done);
     return [
       head(new Date(`${shown}T00:00`).toLocaleDateString('id', { weekday: 'long', day: 'numeric', month: 'long' })),
       h('div', { className: 'week', role: 'group', 'aria-label': 'Tujuh hari ke depan' }, Array.from({ length: 7 }, (_, n) => {
@@ -599,36 +693,39 @@ const pages = {
           h('span', { className: count ? 'count' : '' }, count ? String(count) : ''));
       })),
       quickAdd(shown),
-      due.length ? list('task', due) : empty(day ? 'Belum ada tugas di tanggal ini.' : 'Tidak ada tugas untuk hari ini.'),
-      group('Lanjut baca', 'comic', of('comic').filter(c => c.status === 'Dibaca').sort(recent).slice(0, 5)),
+      open.length ? list('task', open) : empty(done.length ? (day ? 'Tugas di tanggal ini sudah beres.' : 'Beres. Tidak ada lagi tugas untuk hari ini.') : day ? 'Belum ada tugas di tanggal ini.' : 'Tidak ada tugas untuk hari ini.'),
+      doneFold(done),
+      group('Lanjut baca', 'comic', lastRead(of('comic').filter(c => c.status === 'Dibaca')).slice(0, 5)),
     ];
   } },
   task: { name: 'Tugas', icon: 'task', draw() {
     const now = today(), all = of('task').sort(byDue);
     if (!all.length) return [head('Tugas', 'task'), empty('Belum ada tugas. Tambahkan yang pertama.')];
     return [head('Tugas', 'task'), ...finder('task', all, '', (hits, q) => {
-      const open = hits.filter(t => !t.done), done = hits.filter(t => t.done).sort((a, b) => b.done - a.done);
+      const open = hits.filter(t => !t.done), late = open.filter(t => t.due && t.due < now), done = hits.filter(t => t.done).sort((a, b) => b.done - a.done);
       return [
         !open.length && !q && empty('Semua tugas sudah beres.'),
-        group('Terlambat', 'task', open.filter(t => t.due && t.due < now)),
+        group('Terlambat', 'task', late, btn('Pindah ke hari ini', () => reschedule(late, today()))),
         group('Hari ini', 'task', open.filter(t => t.due === now)),
         group('Nanti', 'task', open.filter(t => t.due > now)),
         group('Tanpa tanggal', 'task', open.filter(t => !t.due)),
         q ? group('Selesai', 'task', done) // yang dicari tidak disembunyikan di lipatan
-          : done.length ? h('details', { open: doneOpen, ontoggle: e => { doneOpen = e.target.open; } }, h('summary', null, `Selesai (${done.length})`), list('task', done)) : null,
+          : doneFold(done),
       ];
     })];
   } },
   comic: { name: 'Komik', icon: 'comic', draw() {
-    const all = of('comic').sort(byName), shown = all.filter(c => !filter.comic || c.status === filter.comic);
+    const read = localStorage.getItem(SORT), all = read ? lastRead(of('comic')) : of('comic').sort(byName), shown = all.filter(c => !filter.comic || c.status === filter.comic);
     if (!all.length) return [head('Komik', 'comic'), empty('Tambahkan komik yang sedang dibaca. Tombol +1 mencatat chapter berikutnya.')];
     const [input, out] = finder('comic', shown, `Belum ada komik berstatus ${filter.comic}.`);
-    return [head('Komik', 'comic'), input, chips('comic', STATUS), out];
+    return [head('Komik', 'comic'), input, chips('comic', STATUS),
+      h('label', { className: 'sort' }, 'Urutkan', h('select', { 'data-k': 'sort', onchange: e => { if (e.target.value) localStorage.setItem(SORT, '1'); else localStorage.removeItem(SORT); readOrder = null; part = 0; render(); } },
+        h('option', { value: '' }, 'Abjad'), h('option', { value: '1', selected: !!read }, 'Terakhir dibaca'))), out];
   } },
   password: { name: 'Password', icon: 'password', draw() {
     const all = of('password').sort(byName);
     if (!lock) return [head('Password', null, 'password'), gateForm ??= gate(localStorage.getItem(STORE) ? 'unlock' : 'create')];
-    return [head('Password', 'password'), all.length ? list('password', all) : empty('Tambahkan akun pertama. Password acak bisa dibuat langsung di formulirnya.')];
+    return [head('Password', 'password'), ...all.length ? finder('password', all, '', hits => [list('password', hits)]) : [empty('Tambahkan akun pertama. Password acak bisa dibuat langsung di formulirnya.'), h('div', null, btn('Impor dari browser', importPasswords))]];
   } },
   note: { name: 'Catatan', icon: 'note', draw() {
     const all = of('note').sort((a, b) => !!b.pinned - !!a.pinned || recent(a, b)), used = data.labels.filter(l => all.some(n => n.label === l));
@@ -644,6 +741,15 @@ const pages = {
       h('p', null, 'File backup berisi semua bagian dan terenkripsi dengan master password. Pakai juga untuk memindahkan data antara HP dan PC.'),
       h('p', null, data.lastBackup ? `Terakhir: ${new Date(data.lastBackup).toLocaleString('id', { dateStyle: 'long', timeStyle: 'short' })}` : 'Belum pernah disimpan.'),
       btn('Simpan backup', backup, { className: 'main' }), btn('Gabungkan backup', importBackup)),
+    'showSaveFilePicker' in window && h('section', { className: 'setting' }, h('h2', null, 'Backup otomatis'),
+      h('p', null, autoFile ? `Laci memperbarui ${autoFile.name} setiap ada perubahan selama bagian Password terbuka.` : 'Pilih satu file baru, lalu Laci memperbaruinya sendiri selama bagian Password terbuka. Saat terkunci, Laci tidak bisa mengenkripsi filenya.'),
+      autoFile && autoIssue && h('p', { className: 'error' }, 'Backup otomatis terakhir gagal. Izinkan lagi, atau pilih file lain.'),
+      autoFile && autoIssue && btn('Izinkan lagi', () => needLock() || askAuto()),
+      btn(autoFile ? 'Pilih file lain' : 'Pilih file', pickAuto), autoFile && btn('Hentikan', stopAuto)),
+    inSafari && h('section', { className: 'setting' }, h('h2', null, 'Pasang di iPhone'),
+      h('p', null, 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka. Laci yang dipasang di layar utama tidak terkena aturan itu.'), btn('Lihat caranya', showInstall)),
+    h('section', { className: 'setting' }, h('h2', null, 'Impor password'),
+      h('p', null, 'Pindahkan password dari Chrome atau Edge. Ekspor dulu dari pengelola password browsernya menjadi file .csv.'), btn('Impor dari browser', importPasswords)),
     h('section', { className: 'setting' }, h('h2', null, 'Master password'),
       h('p', null, 'Hanya bagian Password yang dikunci dan dienkripsi. Bagian itu terkunci sendiri setelah 5 menit tanpa aktivitas. Master password yang lupa tidak bisa dipulihkan.'),
       lock ? btn('Ganti master password', changePassword) : btn('Buka bagian Password', () => go('password'))),
@@ -661,6 +767,12 @@ function results(q) {
   return [head('Hasil pencarian'), !lock && localStorage.getItem(STORE) && h('p', { className: 'hint' }, 'Bagian Password terkunci, jadi isinya tidak ikut dicari.'), ...(found.some(Boolean) ? found : [empty('Tidak ada yang cocok. Coba kata lain.')])];
 }
 const focusKey = key => [...view.querySelectorAll('[data-k]')].find(e => e.dataset.k === key)?.focus();
+let badge;
+// Jumlah tugas hari ini di ikon aplikasi yang terpasang. Tidak semua perangkat mendukungnya.
+function showBadge() {
+  const count = of('task').filter(t => !t.done && t.due && t.due <= today()).length;
+  if (count !== badge) navigator.setAppBadge?.(badge = count).catch(() => {});
+}
 function render() {
   if (waiting) return;
   drawnOn = today();
@@ -677,6 +789,7 @@ function render() {
   placeSlide(view.querySelector('.slide')?.dataset.type === barType ? left : 0);
   if (before) settle(before);
   showRemind();
+  showBadge();
   for (const b of document.querySelectorAll('[data-page]')) {
     if (!q && b.dataset.page === page) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -686,15 +799,23 @@ function render() {
 function show(name) {
   const order = [...document.querySelectorAll('nav [data-page]')].map(b => b.dataset.page).concat('settings');
   const side = Math.sign(order.indexOf(name) - order.indexOf(page)), axis = matchMedia('(max-width: 720px)').matches ? 'X' : 'Y';
-  page = name; day = part = 0; search.value = find.task = find.comic = find.note = '';
+  page = name; day = part = 0; readOrder = null; search.value = find.task = find.comic = find.note = find.password = '';
   render();
   scrollTo(0, 0);
-  if (side) for (const el of view.querySelectorAll(':scope > :not(header)')) move(el, { opacity: 0, transform: `translate${axis}(${side * 28}px)` }, 280);
+  if (side) for (const el of view.querySelectorAll(':scope > :not(header, .find)')) move(el, { opacity: 0, transform: `translate${axis}(${side * 28}px)` }, 280);
 }
 function go(name) {
   if (name !== page) history.pushState({ page: name }, '');
   show(name);
 }
+// Di HP tombol + menyingkir saat menggulir ke bawah, lalu muncul lagi saat ke atas atau di ujung daftar.
+let lastY = 0;
+addEventListener('scroll', () => {
+  const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 8;
+  if (!end && Math.abs(scrollY - lastY) < 8) return;
+  document.documentElement.toggleAttribute('data-down', !end && scrollY > lastY && scrollY > 0);
+  lastY = scrollY;
+}, { passive: true });
 // Tombol Kembali di HP: tutup formulir dulu, lalu ke bagian sebelumnya, bukan keluar dari Laci.
 addEventListener('popstate', e => {
   if (dialog.open) { history.pushState({ page }, ''); return closeDialog(); }
@@ -702,26 +823,112 @@ addEventListener('popstate', e => {
 });
 
 // ---------- backup dan master password ----------
-function needLock() {
+function needLock(why = 'Buka bagian Password dulu. Backup dikunci dengan master password.') {
   if (lock) return false;
   go('password');
-  toast('Buka bagian Password dulu. Backup dikunci dengan master password.');
+  toast(why);
   return true;
+}
+function download(text, type, name) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 async function backup() {
   if (needLock()) return;
   if (!await save()) return;
   const lastBackup = Date.now();
-  const url = URL.createObjectURL(new Blob([await seal(merge({ ...data, lastBackup }, vault), lock)], { type: 'application/json' }));
-  h('a', { href: url, download: `laci-backup-${today()}.json` }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  download(await seal(merge({ ...data, lastBackup }, vault), lock), 'application/json', `laci-backup-${today()}.json`);
   data.lastBackup = lastBackup;
   save();
   toast('Backup dibuat. Simpan filenya di luar perangkat ini.');
 }
-const secretField = (name, label, props) => h('div', { className: 'field' }, h('label', { htmlFor: `f-${name}` }, label),
-  h('input', { id: `f-${name}`, name, type: 'password', required: true, autocomplete: 'current-password', ...props }));
-const fileField = () => h('div', { className: 'field' }, h('label', { htmlFor: 'f-file' }, 'File backup'), h('input', { id: 'f-file', name: 'file', type: 'file', required: true, accept: '.json,application/json' }));
+// Backup otomatis ke satu file. Izin filenya hanya bisa disimpan di IndexedDB, bukan localStorage.
+const WRITE = { mode: 'readwrite' };
+let autoFile, autoIssue = false;
+const autoStore = (mode, run) => new Promise((resolve, reject) => {
+  const open = indexedDB.open('laci', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('file');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result, tx = db.transaction('file', mode), request = run(tx.objectStore('file'));
+    tx.oncomplete = () => { db.close(); resolve(request.result); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  };
+});
+// Dipanggil dari antrean simpan. Kegagalannya tidak boleh dianggap gagal menyimpan data.
+async function writeAuto() {
+  if (!autoFile) return;
+  const before = autoIssue;
+  try {
+    if (await autoFile.queryPermission(WRITE) !== 'granted') { autoIssue = true; return; } // izinnya diminta oleh askAuto
+    const lastBackup = Date.now(), out = await autoFile.createWritable(); // file lama baru diganti setelah close berhasil
+    await out.write(await seal(merge({ ...data, lastBackup }, vault), lock));
+    await out.close();
+    autoIssue = false;
+    data = merge({ ...data, lastBackup }, JSON.parse(localStorage.getItem(OPEN)) ?? emptyData());
+    localStorage.setItem(OPEN, JSON.stringify(data));
+    showRemind();
+  } catch (e) {
+    console.error(e);
+    autoIssue = true;
+    if (!before) toast('Backup otomatis gagal. File mungkin dipindah atau dihapus.', 'Atur', () => go('settings'));
+  }
+  if (page === 'settings' && !dialog.open) render();
+}
+// Hanya boleh dipanggil dari ketukan: browser menolak meminta izin tanpa itu.
+async function askAuto() {
+  if (!autoFile) return;
+  const state = await autoFile.requestPermission(WRITE).catch(() => 'denied');
+  if (state === 'granted') save(); else toast('Backup otomatis belum diizinkan.', 'Izinkan', askAuto);
+}
+async function pickAuto() {
+  if (needLock()) return;
+  let file;
+  try { file = await showSaveFilePicker({ suggestedName: 'laci-backup-otomatis.json', types: [{ accept: { 'application/json': ['.json'] } }] }); }
+  catch (e) { if (e.name !== 'AbortError') toast('File tidak bisa dipakai. Pilih lokasi lain.'); return; }
+  autoFile = file; autoIssue = false;
+  try { await autoStore('readwrite', s => s.put(file, 'auto')); } catch (e) { console.error(e); return toast('Pilihan file tidak bisa diingat oleh browser ini.'); }
+  await save();
+  if (!autoIssue) toast(lock ? 'Backup otomatis aktif.' : 'File dipilih. Diisi saat bagian Password dibuka lagi.');
+}
+async function stopAuto() {
+  await autoStore('readwrite', s => s.delete('auto'));
+  autoFile = undefined; autoIssue = false;
+  render();
+  toast('Backup otomatis dihentikan. File yang sudah ada tidak dihapus.');
+}
+
+function showInstall() {
+  const steps = [data.items.length || localStorage.getItem(STORE) ? 'Simpan backup dulu lewat Pengaturan. Data di Safari tidak ikut pindah.' : '',
+    'Ketuk tombol Bagikan di Safari.', 'Pilih "Tambah ke Layar Utama".', 'Mulai sekarang buka Laci dari layar utama.'].filter(Boolean);
+  if (steps.length > 3) steps.push('Di sana, buka Pengaturan, lalu Gabungkan backup.');
+  dialog.replaceChildren(h('div', { className: 'menu' }, h('h2', { id: 'dialog-title' }, 'Pasang Laci di iPhone'),
+    h('ol', null, steps.map(s => h('li', null, s))), btn('Tutup', () => dialog.close(), { className: 'quiet' })));
+  returnTo = null;
+  dialog.showModal();
+}
+
+function importPasswords() {
+  if (needLock('Buka bagian Password dulu, lalu ulangi impornya.')) return;
+  openDialog('Impor password', [
+    h('p', null, 'Di Chrome atau Edge, buka pengelola password, lalu pengaturannya, dan pilih ekspor. Pilih file .csv hasilnya di sini.'),
+    fileField('File .csv', '.csv,text/csv'),
+    h('p', { className: 'notice' }, 'File .csv itu tidak terenkripsi. Hapus filenya setelah impor selesai.')], 'Impor', async v => {
+    const found = fromCsv(await v.file.text());
+    if (!lock) throw new Error('Bagian Password sudah terkunci. Buka lagi, lalu ulangi.');
+    const key = i => JSON.stringify([i.title, i.user ?? '', i.secret]), known = new Set(of('password').map(key));
+    const fresh = found.filter(i => !known.has(key(i)) && known.add(key(i)));
+    vault.items = [...vault.items, ...fresh.map(i => ({ ...i, type: 'password', id: crypto.randomUUID(), updated: Date.now() }))];
+    if (fresh.length && !await save()) throw new Error('Password sudah dibaca tetapi belum tersimpan.');
+    toast(`${fresh.length} password diimpor${found.length > fresh.length ? `, ${found.length - fresh.length} sudah ada` : ''}. Sekarang hapus file .csv-nya.`);
+  }, { secret: true });
+}
+const secretField = (name, label, props) => {
+  const input = h('input', { id: `f-${name}`, name, type: 'password', required: true, autocomplete: 'current-password', ...props });
+  return h('div', { className: 'field' }, h('label', { htmlFor: input.id }, label), h('div', { className: 'join' }, input, peek(input)[0]));
+};
+const fileField = (label = 'File backup', accept = '.json,application/json') => h('div', { className: 'field' }, h('label', { htmlFor: 'f-file' }, label), h('input', { id: 'f-file', name: 'file', type: 'file', required: true, accept }));
 const newFields = () => [
   secretField('fresh', 'Master password baru', { autocomplete: 'new-password', minLength: 12, 'aria-describedby': 'hint' }),
   h('p', { className: 'hint', id: 'hint' }, 'Minimal 12 karakter. Beberapa kata acak lebih mudah diingat dan sulit ditebak.'),
@@ -754,6 +961,7 @@ function changePassword() {
     absorb(opened.data);
     localStorage.setItem(STORE, await seal(vault, next));
     lock = next;
+    save(); // backup otomatis ikut memakai master password baru
     toast('Master password diganti. Backup lama tetap memakai yang lama.', 'Simpan backup baru', backup);
   }, { secret: true });
 }
@@ -786,6 +994,7 @@ function gate(mode) {
       lastActive = Date.now();
       gateForm = null;
       save();
+      askAuto();
     } catch (err) { error.textContent = err.message; submit.disabled = false; form.querySelector('input').focus(); }
   } }, body, error, submit, mode === 'create' && btn('Sudah punya backup', importBackup, { className: 'quiet' }));
   return form;
@@ -797,6 +1006,7 @@ $('settings').onclick = () => go('settings');
 $('lock').onclick = lockVault;
 search.oninput = render;
 
+if ('showSaveFilePicker' in window) autoStore('readonly', s => s.get('auto')).then(f => { autoFile = f; if (page === 'settings') render(); }).catch(console.error);
 navigator.storage?.persist?.(); // minta browser tidak membuang data saat penyimpanan penuh
 setStill();
 if (location.hash.startsWith('#bagikan?')) {
@@ -806,5 +1016,16 @@ if (location.hash.startsWith('#bagikan?')) {
   render();
   openShared(shared);
 } else render();
+// Pintasan saat ikon Laci ditahan: #tambah-task, #tambah-note, #tambah-comic.
+function shortcut() {
+  const type = location.hash.match(/^#tambah-(task|note|comic)$/)?.[1];
+  if (!type) return;
+  history.replaceState({ page }, '', location.pathname);
+  if (dialog.open) return; // tulisan yang sedang dibuat tidak ditimpa
+  go(type);
+  edit(type);
+}
+addEventListener('hashchange', shortcut);
+shortcut();
 for (const pose of ['tugas', 'catatan', 'komik', 'password']) new Image().src = `rubah-${pose}.svg`; // siap sebelum halamannya dibuka
 navigator.serviceWorker?.register('sw.js').catch(console.error);

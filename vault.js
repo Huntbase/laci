@@ -115,6 +115,78 @@ export function nextDue({ due, repeat, anchor = due }, today) {
   }
 }
 
+// Tanggal di ujung tugas yang diketik cepat: "Bayar listrik besok", "Rapat jumat", "Bayar kos tiap tanggal 5".
+// Hanya di ujung, supaya kata yang sama di tengah kalimat tetap menjadi judul.
+const DAYS = ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu'];
+const WHEN = /^(.*?\S)\s+(?:(hari ini|besok|lusa|minggu depan)|(\d{1,3}) hari lagi|((?:tiap|setiap) )?(?:(?:tanggal|tgl) (\d{1,2})|(?:hari )?(minggu|senin|selasa|rabu|kamis|jum'?at|sabtu)(?: depan)?)|(?:tiap|setiap) (hari|bulan))$/i;
+export function quickDate(text, today, base = today) {
+  const clean = text.trim().replace(/\s+/g, ' ');
+  const [, title, word, days, every, date, name, unit] = clean.match(WHEN) ?? [];
+  if (!title) return { title: clean, due: base };
+  const [y, m, d] = today.split('-').map(Number), at = n => new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  if (unit) return { title, due: base, repeat: unit.toLowerCase() === 'hari' ? 'Harian' : 'Bulanan' };
+  if (word) return { title, due: at({ 'hari ini': 0, besok: 1, lusa: 2, 'minggu depan': 7 }[word.toLowerCase()]) };
+  if (days) return { title, due: at(Number(days)) };
+  if (name) {
+    const ahead = (DAYS.indexOf(name.toLowerCase().replace("'", '')) - new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 7) % 7;
+    return { title, due: at(ahead || (every ? 0 : 7)), ...(every && { repeat: 'Mingguan' }) };
+  }
+  if (date < 1 || date > 31) return { title: clean, due: base };
+  for (let n = 0; ; n++) { // bulan yang tidak punya tanggal itu dilewati
+    const next = new Date(Date.UTC(y, m - 1 + n, date));
+    if (next.getUTCDate() === Number(date) && next.toISOString().slice(0, 10) >= today) return { title, due: next.toISOString().slice(0, 10), ...(every && { repeat: 'Bulanan' }) };
+  }
+}
+
+// Isi kalender. Tanggal di atas 28 memakai hari terakhir di bulan yang lebih pendek, sama seperti nextDue.
+const FREQ = { Harian: 'DAILY', Mingguan: 'WEEKLY', Bulanan: 'MONTHLY', Tahunan: 'YEARLY' };
+function event({ due, repeat, anchor }, time) {
+  const at = plus => new Date(Date.parse(`${due}T${time}Z`) + plus * 60_000).toISOString().replace(/[-:]|\.\d+Z/g, ''); // tanpa Z: jam setempat
+  const [, month, day] = (anchor || due).split('-').map(Number);
+  const short = day > 28 && ['Bulanan', 'Tahunan'].includes(repeat);
+  const rule = FREQ[repeat] && `RRULE:FREQ=${FREQ[repeat]}${short ? `${repeat === 'Tahunan' ? `;BYMONTH=${month}` : ''};BYMONTHDAY=${[28, 29, 30, 31].filter(d => d <= day)};BYSETPOS=-1` : ''}`;
+  return { start: at(0), end: at(15), rule };
+}
+export function calendarLink(task, time) {
+  const { start, end, rule } = event(task, time);
+  return `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: 'TEMPLATE', text: task.title, dates: `${start}/${end}`, ...(task.note && { details: task.note }), ...(rule && { recur: rule }) })}`;
+}
+export function calendarFile(task, time) {
+  const { start, end, rule } = event(task, time), text = t => t.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Laci//ID', 'BEGIN:VEVENT', `UID:${task.id}@laci`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`,
+    `DTSTART:${start}`, `DTEND:${end}`, rule, `SUMMARY:${text(task.title)}`, task.note && `DESCRIPTION:${text(task.note)}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text(task.title)}`, 'TRIGGER:PT0S', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', '']
+    .filter(l => l != null && l !== false).map(l => l.replace(/.{60}(?=.)/gu, '$&\r\n ')).join('\r\n');
+}
+
+// File password dari browser: baris pertama berisi nama kolom, isi bertanda kutip boleh memuat koma dan baris baru.
+const COLUMNS = { title: ['name', 'title'], url: ['url', 'login_uri'], user: ['username', 'login_username'], secret: ['password', 'login_password'], note: ['note', 'notes'] };
+export function fromCsv(text) {
+  const clean = text.replace(/^\uFEFF/, ''), table = [[]];
+  let read = 0;
+  for (const [all, raw, end] of clean.matchAll(/("(?:[^"]|"")*"|(?!")[^,\r\n]*)(,|\r?\n|$)/gy)) {
+    read += all.length;
+    table.at(-1).push(raw.startsWith('"') ? raw.slice(1, -1).replaceAll('""', '"') : raw);
+    if (end !== ',') table.push([]);
+  }
+  const names = table.shift().map(n => n.trim().toLowerCase());
+  const at = Object.fromEntries(Object.entries(COLUMNS).map(([key, known]) => [key, names.findIndex(n => known.includes(n))]));
+  if (read < clean.length || at.secret < 0 || (at.title < 0 && at.url < 0)) throw new Error('File ini bukan ekspor password dari browser.');
+  return table.map(row => {
+    const get = key => row[at[key]] ?? '', url = safeUrl(get('url')) ?? '';
+    return { title: get('title').trim() || (url && new URL(url).hostname) || get('user') || 'Tanpa nama', user: get('user'), secret: get('secret'), url, note: get('note') };
+  }).filter(i => i.secret);
+}
+
+// Daftar centang disimpan sebagai teks biasa, jadi tetap terbaca di kartu, pencarian, dan backup.
+const BOX = /^[☐☑] ?/;
+const eachLine = (body, change) => body.split('\n').map(l => l.trim() ? change(l) : l).join('\n');
+export const isList = body => !!body?.trim() && body.split('\n').every(l => !l.trim() || BOX.test(l));
+export const hasBox = body => body.split('\n').some(l => BOX.test(l));
+export const toList = body => eachLine(body, l => BOX.test(l) ? l : `☐ ${l.trim()}`);
+export const clearList = body => eachLine(body, l => l.replace(/^☑/, '☐'));
+export const tickLine = (body, n) => body.split('\n').map((l, i) => i === n ? l.replace(/^[☐☑]/, c => c === '☐' ? '☑' : '☐') : l).join('\n');
+
 // Isi backup, atau brankas versi lama yang memuat semuanya: [bagian terbuka, bagian Password].
 export function split(full) {
   const secret = i => i.type === 'password';

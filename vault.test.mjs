@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLock, seal, openVault, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, split } from './vault.js';
+import { createLock, seal, openVault, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, split, quickDate, isList, hasBox, toList, clearList, tickLine, calendarLink, calendarFile, fromCsv } from './vault.js';
 
 const item = (id, updated, title = id) => ({ id, updated, title });
 
@@ -56,6 +56,35 @@ test('tugas berulang: tanggal berikutnya', () => {
   assert.equal(next('2027-01-05', 'Bulanan', '2026-12-28'), '2027-02-05'); // selesai lebih awal
 });
 
+test('tugas cepat: tanggal dibaca hanya di ujung kalimat', () => {
+  const read = (text, base) => { const r = quickDate(text, '2026-12-29', base); return [r.title, r.due, r.repeat ?? ''].join('|'); }; // Selasa
+  assert.equal(read('Beli beras besok'), 'Beli beras|2026-12-30|');
+  assert.equal(read('Beli beras  LUSA '), 'Beli beras|2026-12-31|');
+  assert.equal(read('Rapat jumat'), 'Rapat|2027-01-01|');
+  assert.equal(read("Rapat hari Jum'at"), 'Rapat|2027-01-01|');
+  assert.equal(read('Rapat selasa'), 'Rapat|2027-01-05|'); // hari yang sama berarti pekan depan
+  assert.equal(read('Belanja hari minggu'), 'Belanja|2027-01-03|');
+  assert.equal(read('Belanja minggu depan'), 'Belanja|2027-01-05|');
+  assert.equal(read('Bayar 3 hari lagi'), 'Bayar|2027-01-01|');
+  assert.equal(read('Gajian tgl 31'), 'Gajian|2026-12-31|');
+  assert.equal(quickDate('Gajian tanggal 31', '2027-02-01').due, '2027-03-31'); // Februari dilewati
+  assert.equal(read('Bayar kos tiap tanggal 5'), 'Bayar kos|2027-01-05|Bulanan');
+  assert.equal(read('Olahraga setiap selasa'), 'Olahraga|2026-12-29|Mingguan');
+  assert.equal(read('Minum obat tiap hari', '2027-01-02'), 'Minum obat|2027-01-02|Harian');
+  for (const same of ['besok', 'Baca buku besok pagi', 'Lahir tanggal 45', 'Beli beras', 'Buat laporan bulan']) assert.equal(read(same, '2027-01-02'), `${same}|2027-01-02|`);
+});
+
+test('daftar centang tersimpan sebagai teks', () => {
+  const list = toList('Telur\n\n  Kopi');
+  assert.equal(list, '☐ Telur\n\n☐ Kopi');
+  assert.equal(toList(list), list);
+  assert.equal(tickLine(list, 2), '☐ Telur\n\n☑ Kopi');
+  assert.equal(tickLine(tickLine(list, 2), 2), list);
+  assert.equal(clearList(tickLine(list, 0)), list);
+  assert.deepEqual([list, 'Telur\n☐ Kopi', '', '\n', undefined].map(isList), [true, false, false, false, false]);
+  assert.deepEqual(['Telur\n☐ Kopi', 'Telur'].map(hasBox), [true, false]);
+});
+
 test('password tidak pernah masuk ke bagian terbuka', () => {
   const [open, secret] = split({ ...emptyData(), items: [{ id: 'a', type: 'note' }, { id: 'b', type: 'password', secret: 'x' }, { id: 'c', type: 'task' }] });
   assert.deepEqual(open.items.map(i => i.id), ['a', 'c']);
@@ -69,4 +98,25 @@ test('halaman yang dibagikan: tautan, judul, dan chapter', () => {
   assert.deepEqual(fromShare({ title: 'Touch 5' }), { title: 'Touch 5', url: '' }); // "ch" di dalam kata bukan chapter
   assert.deepEqual(fromShare({ title: 'Jahat', url: 'javascript:alert(1)' }), { title: 'Jahat', url: '' });
   assert.deepEqual(fromShare({}), { title: '', url: '' });
+});
+
+test('kalender: tanggal, pengulangan di akhir bulan, dan karakter khusus', () => {
+  const task = { id: 'x', title: 'Beli; kopi, gula', due: '2027-02-28', anchor: '2027-01-31', repeat: 'Bulanan', note: 'a\nb' };
+  const url = new URL(calendarLink(task, '23:50')).searchParams;
+  assert.equal(url.get('dates'), '20270228T235000/20270301T000500');
+  assert.equal(url.get('recur'), 'RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1');
+  const file = calendarFile(task, '08:00');
+  for (const line of ['DTSTART:20270228T080000', 'SUMMARY:Beli\\; kopi\\, gula', 'DESCRIPTION:a\\nb', 'TRIGGER:PT0S']) assert.ok(file.includes(`\r\n${line}\r\n`), line);
+  assert.equal(new URL(calendarLink({ ...task, repeat: 'Tahunan', due: '2028-02-29', anchor: '2028-02-29' }, '08:00')).searchParams.get('recur'), 'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1');
+  assert.equal(new URL(calendarLink({ title: 'Sekali', due: '2027-01-05' }, '08:00')).searchParams.has('recur'), false);
+  assert.ok(!calendarFile({ id: 'y', title: 'Sekali', due: '2027-01-05', repeat: '' }, '08:00').includes('RRULE'));
+});
+
+test('impor password: tanda kutip, baris baru, urutan kolom lain, dan file rusak', () => {
+  const rows = fromCsv('\uFEFFurl,username,password,name\r\nhttps://a.com/x,u,"""awal, ""tengah""\nbaris",A\r\nandroid://k@app/,v,""""\r\nhttps://b.com/,w,,Kosong');
+  assert.deepEqual(rows, [
+    { title: 'A', user: 'u', secret: '"awal, "tengah"\nbaris', url: 'https://a.com/x', note: '' },
+    { title: 'v', user: 'v', secret: '"', url: '', note: '' }]);
+  assert.throws(() => fromCsv('name,password\nA,"terputus'), /bukan ekspor/);
+  assert.throws(() => fromCsv('{"app":"laci"}'), /bukan ekspor/);
 });

@@ -46,10 +46,13 @@ button.quiet { background: none; color: var(--muted); }
 button.danger { color: var(--late); }
 input:not([type=checkbox]), select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); }
 textarea { resize: vertical; }
-.find { position: relative; }
+/* Bagian yang punya pencarian sendiri cukup satu kolom cari, di tempat pencarian semua laci. */
+main:has(.find) #search { display: none; }
+main:has(.find) #view { margin-top: 0; }
+.find { position: relative; order: -1; margin-bottom: 12px; }
 .found { display: grid; gap: inherit; grid-template-columns: minmax(0, 1fr); }
 .find svg { position: absolute; left: 12px; top: 11px; color: var(--hint); pointer-events: none; }
-.find input[type=search] { padding-left: 42px; }
+.find input[type=search] { padding-left: 42px; background: var(--soft); border-color: transparent; }
 ::placeholder { color: var(--hint); opacity: 1; }
 
 /* Lemari dan laci: laci aktif ditarik keluar dan menyatu dengan lembar isi. */
@@ -120,12 +123,22 @@ ul { list-style: none; padding: 0; }
 .row { display: flex; align-items: center; gap: 8px; min-height: 52px; }
 .row a { display: grid; place-items: center; color: inherit; text-decoration: none; }
 .open { flex: 1; min-width: 0; min-height: 48px; padding: 6px 4px; background: none; text-align: left; white-space: normal; display: grid; align-content: center; }
+.open { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } /* ditahan membuka menu, bukan memilih teks */
 .row .open:first-child { padding-left: 0; }
 .title { overflow-wrap: anywhere; }
 .sub { color: var(--muted); font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .when { color: var(--muted); font-size: .875rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sub b { color: var(--ink); font-size: 1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .late { color: var(--late); font-weight: 600; }
+.sub.late { white-space: normal; }
+progress { appearance: none; width: min(100%, 220px); height: 4px; margin-top: 6px; border: 0; border-radius: 2px; overflow: hidden; background: var(--button); }
+::-webkit-progress-bar { background: var(--button); }
+::-webkit-progress-value { background: var(--cobalt); }
+::-moz-progress-bar { background: var(--cobalt); }
+.more { display: grid; place-items: center; width: 44px; padding: 0; margin-right: -10px; }
+.sort { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--muted); font-size: .875rem; }
+.sort select { width: auto; font-size: 1rem; color: var(--ink); }
+.headline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .done .title { text-decoration: line-through; color: var(--muted); }
 .tick { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -10px; cursor: pointer; } /* area sentuh, kotaknya tetap 24px */
 .check { min-height: 44px; gap: 10px; }
@@ -169,7 +182,7 @@ summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 .note { padding: 16px; border-radius: 4px 4px 20px 4px; align-content: start; gap: 6px; min-height: 148px; }
 .note .title { font-weight: 650; }
 .note .sub { white-space: pre-line; color: inherit; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.note { position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } /* ditahan membuka menu, bukan memilih teks */
+.note { position: relative; }
 .pin { position: absolute; top: 14px; right: 14px; display: grid; }
 .note:has(.pin) { padding-right: 44px; }
 .check { display: flex; align-items: center; cursor: pointer; }
@@ -206,7 +219,7 @@ dialog { --pad: 24px; margin: auto; width: min(520px, calc(100vw - 24px)); max-h
 dialog::backdrop { background: rgb(16 26 77 / .5); }
 dialog form, .gate { display: grid; gap: 16px; }
 /* Menulis catatan terasa seperti menulis di kartunya: warna sesuai jenis, tanpa kotak bergaris. */
-dialog:has(.note-form) { padding: 0; border-radius: 10px 10px 28px; }
+dialog:has(.note-form, .reader) { padding: 0; border-radius: 10px 10px 28px; }
 dialog .note-form { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: var(--pad); --line: var(--tone, var(--cobalt)); }
 .note-form > :not(.field:has(select), .check) { grid-column: 1 / -1; }
 .note-form h2 { font-size: .938rem; font-weight: 600; }
@@ -222,9 +235,15 @@ dialog .note-form { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; paddi
 .note-form textarea { field-sizing: content; min-height: 190px; max-height: 44dvh; resize: none; line-height: 1.6; }
 .note-form textarea:focus { box-shadow: -8px 0 0 -6px var(--line); }
 .note-form ::placeholder { color: inherit; opacity: .75; }
-.note-form .actions { bottom: 0; background: inherit; }
-.note-form .quiet:not(.danger) { color: inherit; }
+.note-form .actions, .reader .actions { bottom: 0; background: inherit; }
+.reader { display: grid; gap: 12px; padding: var(--pad); }
+.reader h2 { font-size: 1.375rem; font-weight: 700; overflow-wrap: anywhere; outline: none; }
+.checks .check { gap: 12px; padding: 6px 0; line-height: 1.4; overflow-wrap: anywhere; }
+.checks :checked + span { text-decoration: line-through; opacity: .8; }
+.reader p { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-form .quiet:not(.danger), .reader .quiet { color: inherit; }
 .menu { display: grid; gap: 4px; }
+.menu ol { display: grid; gap: 8px; padding-left: 20px; margin-bottom: 8px; }
 .menu h2 { margin-bottom: 8px; overflow-wrap: anywhere; }
 .menu button { display: flex; align-items: center; gap: 12px; min-height: 48px; background: none; }
 .menu button:last-child { justify-content: center; }
@@ -278,10 +297,13 @@ body:has(#remind:not([hidden])) main { padding-bottom: 104px; } /* baris terakhi
   main { padding: 16px 16px 32px; }
   main:has(.add) { padding-bottom: 104px; } /* ruang supaya tombol + tidak menutupi baris terakhir */
   .add { position: fixed; z-index: 2; right: 16px; bottom: calc(82px + env(safe-area-inset-bottom)); width: 60px; height: 60px; padding: 0; justify-content: center; border-radius: 50%; box-shadow: 0 4px 14px rgb(16 26 77 / .35); }
+  .add { transition: transform .22s cubic-bezier(.2, .8, .2, 1), opacity .22s; }
+  :root[data-down] .add:not(:focus-visible) { transform: translateY(24px); opacity: 0; pointer-events: none; }
   .add svg { width: 28px; height: 28px; }
   .add span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #search { width: calc(100% - 44px); margin-inline: 0; }
-  .tools:has(#lock:not([hidden])) + main #search { width: calc(100% - 92px); }
+  #search, .find { width: calc(100% - 44px); margin-inline: 0; }
+  .find { margin-bottom: -2px; }
+  .tools:has(#lock:not([hidden])) + main :is(#search, .find) { width: calc(100% - 92px); }
   #view { margin-top: 12px; gap: 14px; }
   #view section { margin-top: 0; }
   .slide { margin-inline: -16px; padding-inline: 16px; } /* sampai tepi layar, supaya terlihat masih ada lanjutannya */
@@ -297,10 +319,10 @@ body:has(#remind:not([hidden])) main { padding-bottom: 104px; } /* baris terakhi
   dialog { --pad: 16px; }
   .calendar { padding: 8px 4px; }
   .days { padding: 4px; gap: 2px; }
-  .list:has(.quiet) { gap: 16px; }
-  .row:has(.quiet) .open { flex-basis: 100%; }
-  .field .join { flex-wrap: wrap; }
-  .field .join input { flex-basis: 100%; }
+  .list:has(.quiet:not(.more)) { gap: 16px; }
+  .row:has(.quiet:not(.more)) .open { flex-basis: 100%; }
+  .field .join:has(button + button) { flex-wrap: wrap; }
+  .field .join:has(button + button) input { flex-basis: 100%; }
   #toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
   #remind { left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); }
   #remind span { flex: 1; }
