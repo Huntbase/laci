@@ -919,7 +919,7 @@ const pages = {
     const on = date => t => t.due === date || (date === now && !t.done && t.due < now); // yang terlambat ikut hari ini
     const due = tasks.filter(on(shown)).sort(byDue), open = due.filter(t => !t.done), done = due.filter(t => t.done);
     return [
-      head(new Date(`${shown}T00:00`).toLocaleDateString('id', { weekday: 'long', day: 'numeric', month: 'long' }), null, null, open.length ? taskCount(open, now, 'tugas') : done.length ? 'Semua beres' : ''),
+      head([new Date(`${shown}T00:00`).toLocaleDateString('id', { weekday: 'long' }), h('span', null, ', '), h('span', { className: 'tanggal' }, new Date(`${shown}T00:00`).toLocaleDateString('id', { day: 'numeric', month: 'long' }))], null, null, open.length ? taskCount(open, now, 'tugas') : done.length ? 'Semua beres' : ''),
       h('div', { className: 'week', role: 'group', 'aria-label': 'Tujuh hari ke depan' }, Array.from({ length: 7 }, (_, n) => {
         const date = today(n), count = tasks.filter(t => !t.done).filter(on(date)).length;
         return h('button', { type: 'button', 'aria-pressed': String(n === day), 'aria-label': `${longDate(date)}, ${count} tugas`, 'data-k': `d${n}`, onclick: () => pickDay(n) },

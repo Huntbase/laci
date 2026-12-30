@@ -428,6 +428,10 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
   .gate .say::before { display: none; }
 }
 @media (max-width: 720px) {
+  /* Judul Hari ini: nama hari di atas, tanggal dan bulan utuh di bawahnya. */
+  h1 span { display: none; }
+  h1 .tanggal { display: block; white-space: nowrap; }
+  h1 { font-size: min(2rem, (100vw - 182px) * .15); } /* "30 September" tidak menabrak rubah */
   #app { display: block; padding-bottom: calc(72px + env(safe-area-inset-bottom)); background: var(--sheet); min-height: 100dvh; }
   main { overflow-x: clip; } /* isi yang masuk dari kanan tidak melebarkan halaman */
   .tools { flex-direction: row; position: absolute; inset: 14px 8px auto auto; padding: 0; }

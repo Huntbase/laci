@@ -274,6 +274,17 @@ e2e('HP: satu kolom cari di setiap bagian, tidak menutupi Pengaturan, dan tombol
     }, page);
     assert.deepEqual(r, { fields: 1, top: 16, clear: true }, page);
   }
+  for (const width of [320, 360, 390]) {
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 640, deviceScaleFactor: 1, mobile: true });
+    const r = await run(async () => {
+      await T.click('Hari ini');
+      const h1 = document.querySelector('h1'), date = h1.querySelector('.tanggal'), text = document.createRange();
+      date.textContent = '30 September'; text.selectNodeContents(date);
+      const box = text.getBoundingClientRect(), day = document.createRange(); day.selectNode(h1.firstChild);
+      return { below: box.top > day.getBoundingClientRect().top + 15, lines: text.getClientRects().length, clear: document.querySelector('#view header').getBoundingClientRect().right - box.right >= 122 };
+    });
+    assert.deepEqual(r, { below: true, lines: 1, clear: true }, `tanggal di lebar ${width}`);
+  }
   const shown = y => run(async y => { const moved = new Promise(r => addEventListener('scroll', r, { once: true })), from = scrollY; scrollTo(0, y); if (scrollY !== from) await moved; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); const add = document.querySelector('[data-k=add]'); await Promise.all(add.getAnimations().map(a => a.finished)); return getComputedStyle(add).opacity; }, y);
   await run(() => T.click('Tugas'));
   assert.deepEqual([await shown(0), await shown(200), await shown(120), await shown(300), await shown(99999)], ['1', '0', '1', '0', '1']);
@@ -1151,7 +1162,7 @@ e2e('HP: tombol + terjangkau jempol dan tidak menutupi baris terakhir atau pesan
     assert.deepEqual(r, { free: true, size: true, reach: true, covered: false, opened: title });
   }
   assert.equal(await run(async () => {
-    await T.click('Komik'); await T.click('Tambah satu chapter Butir 2'); await T.sees('Urungkan'); await new Promise(r => setTimeout(r, 300));
+    await T.click('Komik'); await T.click('Tambah satu chapter Butir 2'); await T.sees('Urungkan'); document.querySelector('#toast').getAnimations().forEach(a => a.finish()); // diukur di posisi diamnya
     const [a, b] = ['#toast', '[data-k=add]'].map(s => document.querySelector(s).getBoundingClientRect());
     return a.bottom <= b.top;
   }), true, 'pesan menutupi tombol +');
