@@ -268,7 +268,9 @@ details[open]::details-content { height: auto; }
 .note:has(.thumb) .pin { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--sheet); }
 /* Bentuk mengikuti jenisnya: ide seperti ucapan, resep seperti kartu resep bergaris kepala, info seperti tiket, penting berbingkai. */
 [data-shape=ide] { border-radius: 22px 22px 22px 4px; }
-[data-shape=resep] { border-radius: 10px; background: linear-gradient(var(--tone) 0 0) 0 42px / 100% 1.5px no-repeat, var(--tint) !important; }
+[data-shape=resep] { border-radius: 10px; }
+[data-shape=resep] .title { padding-bottom: 10px; }
+[data-shape=resep] .title::after { content: ""; display: block; position: absolute; left: 0; right: 0; height: 1.5px; margin-top: 8px; background: var(--tone); }
 [data-shape=info] { border-radius: 10px; }
 /* Lekuk dan gerigi digambar dengan warna halaman, bukan mask, karena mask membuat HP lambat tersendat. */
 [data-shape=info] { padding-inline: 22px; }
@@ -295,6 +297,7 @@ details[open]::details-content { height: auto; }
 .receipt::after { content: ""; position: absolute; inset: auto 0 0; height: 7px; background: conic-gradient(from -45deg at bottom, #0000 90deg, var(--sheet) 0) 50% / 14px 7px; }
 .tally { align-self: end; padding-top: 6px; border-top: 1.5px dashed color-mix(in srgb, var(--tone, var(--muted)) 45%, transparent); font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tag { font-size: .875rem; color: var(--tone); font-weight: 600; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-tint] { background: var(--tint, var(--soft)); }
 [data-tint="0"] { --tint: #fff0b8; --tone: #6b5200; }
 [data-tint="1"] { --tint: #ffdce6; --tone: #97104f; }

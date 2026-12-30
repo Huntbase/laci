@@ -728,7 +728,7 @@ const rows = {
       b.append(h('span', { className: 'tally' }, `${ticks} dari ${lines.length} beres`));
     }
     else if (SHAPES.includes(i.label?.toLowerCase())) b.dataset.shape = i.label.toLowerCase();
-    if (i.label) b.prepend(h('span', { className: 'tag' }, i.label));
+    if (i.label) b.prepend(h('span', { className: sameTint(i.label) ? 'tag' : 'unseen' }, i.label)); // warna sudah menandai jenisnya, namanya cukup untuk pembaca layar
     if (i.photos?.length) b.prepend(h('span', { className: 'thumb' }, photo(i.photos[0]), i.photos.length > 1 && h('span', null, `+${i.photos.length - 1}`)));
     if (i.pinned) b.append(h('span', { className: 'pin', role: 'img', 'aria-label': 'Disematkan' }, icon('pin')));
     return h('li', null, b);
@@ -736,6 +736,7 @@ const rows = {
 };
 const SHAPES = ['ide', 'resep', 'info', 'penting']; // jenis yang kartunya punya bentuk sendiri
 const tint = label => label ? data.labels.indexOf(label) % 8 : 'none';
+const sameTint = label => data.labels.some(l => l !== label && tint(l) === tint(label) && of('note').some(n => n.label === l));
 function list(type, items) {
   if (type === 'comic') shelfLooks = looks();
   return h('ul', { className: { note: 'notes', comic: 'shelf' }[type] ?? 'list' }, items.map(rows[type]));

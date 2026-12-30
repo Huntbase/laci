@@ -1300,6 +1300,28 @@ e2e('Komik dan Catatan: saringan satu baris yang bisa digeser, dan pencarian di 
   assert.deepEqual(tab.errors, []);
 });
 
+e2e('kartu catatan: judul di atas, jenisnya cukup dari warna, kecuali warnanya kembar', async t => {
+  const { tab, run } = await laci(t);
+  const seed = labels => run(labels => {
+    const items = labels.map((label, i) => ({ id: 'n' + i, type: 'note', title: i ? 'Catatan ' + label : 'Resep soto ayam Lamongan dengan koya gurih', label, body: 'Isi', pinned: !i, updated: 99 - i }));
+    localStorage['laci-open'] = JSON.stringify({ items, deleted: {}, labels, lastBackup: Date.now() });
+  }, labels);
+  const card = async () => { await tab.open(); return run(async () => {
+    await T.click('Catatan');
+    const b = document.querySelector('[data-k=on0]'), label = b.firstChild, title = b.querySelector('.title'), text = document.createRange(), box = b.getBoundingClientRect();
+    text.selectNodeContents(title);
+    const words = text.getBoundingClientRect(), pin = b.querySelector('.pin').getBoundingClientRect();
+    return { label: label.textContent, seen: label.offsetWidth > 1, top: words.top - box.top, lines: text.getClientRects().length, clear: words.right <= pin.left, rule: parseFloat(getComputedStyle(title, '::after').top) + parseFloat(getComputedStyle(title, '::after').marginTop) + box.top - words.bottom, below: b.querySelector('.sub').getBoundingClientRect().top - words.bottom };
+  }); };
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 760, deviceScaleFactor: 1, mobile: true });
+  await seed(['Resep', 'Ide']);
+  const r = await card();
+  assert.ok(r.label === 'Resep' && !r.seen && r.top < 22 && r.lines > 1 && r.clear && r.rule >= 0 && r.rule < r.below, JSON.stringify(r));
+  await seed(['Resep', 'Ide', 'Belanja', 'Penting', 'Kerja', 'Kuliah', 'Sehat', 'Rumah', 'Hobi']); // Hobi kebagian warna Resep
+  assert.equal((await card()).seen, true);
+  assert.deepEqual(tab.errors, []);
+});
+
 e2e('Hari ini: pilih hari digeser halus, dan langsung jika animasi dikurangi', async t => {
   const { tab, run } = await laci(t);
   const pick = n => run(n => {
