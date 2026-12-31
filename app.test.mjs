@@ -1714,8 +1714,10 @@ e2e('catatan ditahan: sematkan, lepas, hapus, dan tidak terbuka saat digulir', a
   assert.deepEqual(tab.errors, []);
 });
 
-e2e('rubah bergerak di setiap bagian, dan diam jika dimatikan atau animasi dikurangi', async t => {
+for (const pet of ['rubah', 'panda']) e2e(`${pet} bergerak di setiap bagian, dan diam jika dimatikan atau animasi dikurangi`, async t => {
   const { tab, run } = await laci(t);
+  await run(pet => { if (pet !== 'rubah') localStorage['laci-gambar'] = pet; }, pet);
+  await tab.open();
   const { readFile } = await import('node:fs/promises');
   // Berkas yang dipakai diperiksa langsung: membandingkan gambar layar tertipu derau satu piksel dari Chrome.
   const poses = async () => {
@@ -1731,7 +1733,8 @@ e2e('rubah bergerak di setiap bagian, dan diam jika dimatikan atau animasi dikur
   };
   const moving = await poses();
   assert.ok(Object.values(moving).every(([, moves]) => moves), JSON.stringify(moving));
-  assert.equal(new Set(Object.values(moving).map(([file]) => file)).size, 5); // hanya Pengaturan yang meminjam roket
+  assert.equal(new Set(Object.values(moving).map(([file]) => file)).size, 5); // hanya Pengaturan yang meminjam gambar Hari ini
+  assert.ok(Object.values(moving).every(([file]) => file.startsWith(pet)), JSON.stringify(moving));
   const still = async () => { const p = await poses(); assert.ok(Object.values(p).every(([, moves]) => !moves), JSON.stringify(p)); };
   await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await still();
@@ -1743,8 +1746,33 @@ e2e('rubah bergerak di setiap bagian, dan diam jika dimatikan atau animasi dikur
   assert.deepEqual(tab.errors, []);
 });
 
-e2e('terang dan gelap: semua teks terbaca', async t => {
+e2e('tema panda: dipilih di Pengaturan, tersimpan, berguling saat semua selesai, dan gambarnya ada saat offline', async t => {
   const { tab, run } = await laci(t);
+  const bar = () => run(() => document.querySelector('meta[name=theme-color]').content), fox = await bar();
+  await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=gpanda]').click(); await T.wait(() => document.documentElement.hasAttribute('data-panda'), 'tema panda'); });
+  assert.equal(await run(() => document.querySelector('[data-k=gpanda]').getAttribute('aria-pressed')), 'true');
+  await tab.open();
+  assert.ok(await run(() => document.documentElement.hasAttribute('data-panda')));
+  assert.notEqual(await bar(), fox);
+  await run(async () => { await T.click('Hari ini'); await T.fill({ title: 'Satu' }); await T.click('Tambah'); await T.click('Selesai: Satu'); });
+  await sleep(800);
+  assert.equal(await run(() => getComputedStyle(document.querySelector('#view header'), '::after').animationName), 'guling');
+  await run(cached);
+  const missing = await run(async () => {
+    const css = await (await caches.match('style.css')).text(), files = [...new Set([...css.matchAll(/url\(([a-z-]+\.svg)/g)].map(m => m[1]))], out = files.length > 10 ? [] : ['daftar kosong'];
+    for (const f of files) if (!await caches.match(f)) out.push(f);
+    return out;
+  });
+  assert.deepEqual(missing, []);
+  await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=g]').click(); await T.wait(() => !document.documentElement.hasAttribute('data-panda'), 'tema rubah'); });
+  assert.equal(await bar(), fox);
+  assert.deepEqual(tab.errors, []);
+});
+
+for (const pet of ['rubah', 'panda']) e2e(`terang dan gelap: semua teks terbaca, gambar ${pet}`, async t => {
+  const { tab, run } = await laci(t);
+  await run(pet => { if (pet !== 'rubah') localStorage['laci-gambar'] = pet; }, pet);
+  await tab.open();
   await run(() => {
     const day = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv'); }, labels = 'abcdefgh'.split('');
     const items = [[-2, 0], [0, 0], [1, 0], [0, 1]].map(([n, done], i) => ({ id: 't' + i, type: 'task', title: 'Tugas ' + i, note: 'Keterangan', due: day(n), done, updated: i + 1 }));

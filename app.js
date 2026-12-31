@@ -13,6 +13,7 @@ const DIRTY = 'laci-ubah'; // ada perubahan yang belum terkirim
 const DAY = 86_400_000;
 const STATUS = ['Dibaca', 'Rencana', 'Jeda', 'Tamat', 'Berhenti'];
 const SECTIONS = ['task', 'note', 'comic', 'password']; // urutan menu dan hasil pencarian
+const PET = 'laci-gambar'; // panda, kosong berarti rubah (dipakai tema.js)
 const THEME = 'laci-tema'; // terang atau gelap, kosong berarti ikut perangkat (dipakai tema.js)
 const ONCE = 'Tidak berulang';
 const LABEL_HINTS = ['Ide', 'Penting', 'Belanja', 'Resep'];
@@ -1057,16 +1058,19 @@ const pages = {
       panel('master', 'Master password', !localStorage.getItem(STORE) ? 'Belum dibuat' : lock ? 'Terbuka' : 'Terkunci',
         h('p', null, 'Hanya bagian Password yang dikunci dan dienkripsi. Bagian itu terkunci sendiri setelah 5 menit tanpa aktivitas. Master password yang lupa tidak bisa dipulihkan.'),
         lock ? btn('Ganti master password', changePassword) : btn('Buka bagian Password', () => go('password'))),
-      panel('look', 'Tampilan', `${THEMES.find(([v]) => v === (localStorage.getItem(THEME) ?? ''))[1]}, ${localStorage.getItem(STILL) ? 'rubah diam' : 'rubah bergerak'}`,
-        h('div', { className: 'chips', role: 'group', 'aria-label': 'Tema' }, THEMES.map(([value, text]) => btn(text, () => setTheme(value), { 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` }))),
+      panel('look', 'Tampilan', `${THEMES.find(([v]) => v === (localStorage.getItem(THEME) ?? ''))[1]}, ${petName().toLowerCase()} ${localStorage.getItem(STILL) ? 'diam' : 'bergerak'}`,
+        h('div', { className: 'chips', role: 'group', 'aria-label': 'Tema' }, THEMES.map(([value, text]) => btn(text, () => setLook(THEME, value), { 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` }))),
+        h('div', { className: 'chips', role: 'group', 'aria-label': 'Gambar' }, PETS.map(([value, text]) => btn(text, () => setLook(PET, value), { 'aria-pressed': String(text === petName()), 'data-k': `g${value}` }))),
         h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
-          onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); render(); } }), 'Rubah dan bintang bergerak'),
-        h('p', null, 'Gerakan rubah berbeda di setiap bagian. Rubah melompat saat semua tugas hari ini selesai.'))),
+          onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); render(); } }), 'Gambar dan latar bergerak'),
+        h('p', null, `Gerakan ${petName().toLowerCase()} berbeda di setiap bagian. ${petName()} ${petName() === 'Panda' ? 'berguling' : 'melompat'} saat semua tugas hari ini selesai.`))),
   ] },
 };
 const THEMES = [['', 'Ikut perangkat'], ['terang', 'Terang'], ['gelap', 'Gelap']];
-function setTheme(value) {
-  if (value) localStorage.setItem(THEME, value); else localStorage.removeItem(THEME);
+const PETS = [['', 'Rubah'], ['panda', 'Panda']];
+const petName = () => PETS.find(([v]) => v === (localStorage.getItem(PET) ?? ''))?.[1] ?? 'Rubah';
+function setLook(key, value) {
+  if (value) localStorage.setItem(key, value); else localStorage.removeItem(key);
   const change = () => { applyTheme(); render(); };
   if (document.startViewTransition && !calm()) document.startViewTransition(change); else change();
 }
@@ -1569,7 +1573,7 @@ shortcut();
 const senggang = window.requestIdleCallback ?? (run => setTimeout(run, 500));
 const warm = names => senggang(() => {
   const [name, ...rest] = names, stage = h('div', { className: 'warm', 'aria-hidden': 'true', inert: true });
-  stage.append(...pages[name].draw().filter(Boolean), h('img', { alt: '', src: `rubah-${{ task: 'tugas', note: 'catatan', comic: 'komik', password: 'password' }[name]}.svg#gerak` }));
+  stage.append(...pages[name].draw().filter(Boolean), h('img', { alt: '', src: `${petName().toLowerCase()}-${{ task: 'tugas', note: 'catatan', comic: 'komik', password: 'password' }[name]}.svg#gerak` }));
   document.body.append(stage);
   setTimeout(() => { stage.remove(); if (rest.length) warm(rest); }, 250);
 });

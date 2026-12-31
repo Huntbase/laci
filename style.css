@@ -5,6 +5,7 @@
   --night: #17206b; --map: #cfdefc; --sheet: #fff; --ink: #101a4d; --muted: #4f5a80;
   --wash: #f5f7ff; --edge: #7c88b0; --cobalt: #2f45c5; --fox: #ff7a33; --late: #b0123c; --soft: #edf1fd;
   --field: #fff; --hint: #5a668c; --button: #e2e9fc; --button-hover: #cfdafa; --month-hover: #b9ccf8; --notice: #fff0b8; --on-fox: #101a4d;
+  --fox-hover: #ff9559; --dawn: #3448cf; --glow: rgb(255 122 51 / .6); --on-night: #e3e8ff; --on-week: #ccd5ff; --on-head: #fff; --night-hover: rgb(255 255 255 / .12); --langit: url(langit.svg);
   color-scheme: light;
   scrollbar-gutter: stable; background: var(--sheet); /* isi tidak bergeser saat bilah gulir muncul, jalurnya sewarna lembar isi */
   font: 100%/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -14,6 +15,19 @@
   --night: #202b7d; --map: #202b7d; --sheet: #0d1130; --ink: #eceffe; --muted: #aab4dc;
   --wash: #141a3d; --edge: #6f7dbd; --cobalt: #a3b4ff; --late: #ff92aa; --soft: #1a2150;
   --field: #141a3d; --hint: #9aa5d0; --button: #232c63; --button-hover: #2f3a7c; --month-hover: #34409a; --notice: #4a3a10;
+}
+/* Tema panda: persik di mode terang, hutan bambu di mode gelap. */
+:root[data-panda] {
+  --night: #f8d4bd; --map: #f8d4bd; --sheet: #fffaf6; --ink: #3a2523; --muted: #6b534c;
+  --wash: #fdf1e8; --edge: #9c7b70; --cobalt: #2f6a45; --fox: #2f6a45; --soft: #fbeadf;
+  --hint: #6f564e; --button: #f7dfd0; --button-hover: #f0cfbb; --month-hover: #efbfa3; --on-fox: #fff;
+  --fox-hover: #3a7a52; --dawn: #fce6d8; --glow: rgb(255 250 243 / .8); --on-night: #4a302b; --on-week: #5c3f38; --on-head: #3a2523; --night-hover: rgb(58 37 35 / .08); --langit: url(daun.svg);
+}
+:root[data-panda][data-dark] {
+  --night: #1f4633; --map: #24503a; --sheet: #121d17; --ink: #eef5ec; --muted: #a9bfae;
+  --wash: #18271f; --edge: #6f9480; --cobalt: #a5d48a; --fox: #a5d48a; --soft: #1d3026;
+  --field: #18271f; --hint: #9db5a3; --button: #264235; --button-hover: #31543f; --month-hover: #3a6349; --on-fox: #14301f;
+  --fox-hover: #b9e0a2; --dawn: #2f6a4a; --glow: rgb(165 212 138 / .35); --on-night: #e3f0e4; --on-week: #c8dccb; --on-head: #fff; --night-hover: rgb(255 255 255 / .12);
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -31,9 +45,9 @@ button, .row a { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8p
 /* Hanya untuk mouse: di layar sentuh warna hover akan tertinggal setelah disentuh. */
 @media (hover: hover) {
   button:hover, .row a:hover, .row > button:not(.open, .quiet):hover, .join > button:hover, .setting button:not(.main):hover { background: var(--button-hover); }
-  button.main:hover { background: #ff9559; }
+  button.main:hover { background: var(--fox-hover); }
   button.quiet:hover, .menu button:hover { background: var(--soft); }
-  nav button:hover, .tools button:hover, .week button:hover { background: rgb(255 255 255 / .12); }
+  nav button:hover, .tools button:hover, .week button:hover { background: var(--night-hover); }
   .row .open:hover { background: none; }
   .row:hover { background: var(--wash); box-shadow: -8px 0 var(--wash), 8px 0 var(--wash); }
   .row .open:hover .title { color: var(--cobalt); }
@@ -72,9 +86,9 @@ main:has(.find) #view { margin-top: 0; }
 ::placeholder { color: var(--hint); opacity: 1; }
 
 /* Lemari dan laci: laci aktif ditarik keluar dan menyatu dengan lembar isi. */
-#app { display: grid; grid-template: "nav main" 1fr "tools main" auto / 216px 1fr; min-height: 100dvh; background: linear-gradient(var(--night) 300px, transparent 400px), url(langit.svg) var(--night); } /* bintang tidak lewat di belakang tulisan */
+#app { display: grid; grid-template: "nav main" 1fr "tools main" auto / 216px 1fr; min-height: 100dvh; background: linear-gradient(var(--night) 300px, transparent 400px), var(--langit) var(--night); } /* bintang tidak lewat di belakang tulisan */
 nav { grid-area: nav; display: flex; flex-direction: column; gap: 4px; padding: 28px 0 0 16px; position: sticky; top: 0; align-self: start; }
-nav button { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; background: none; color: #e3e8ff; border-radius: 10px 0 0 10px; text-align: left; }
+nav button { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; background: none; color: var(--on-night); border-radius: 10px 0 0 10px; text-align: left; }
 nav button:active { transform: none; }
 nav button::before { content: ""; position: absolute; inset: 0; background: var(--sheet); border-radius: inherit; transform: scaleX(0); transform-origin: right; transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
 nav button[aria-current]::before { transform: none; }
@@ -83,7 +97,7 @@ nav button[aria-current] { color: var(--ink); font-weight: 650; }
 nav button[aria-current] svg { color: var(--cobalt); }
 .tools { grid-area: tools; display: flex; flex-direction: column; padding: 16px; position: sticky; bottom: 0; }
 nav :focus-visible, .tools :focus-visible, header :focus-visible, .week :focus-visible { outline-color: var(--fox); }
-.tools button { display: flex; align-items: center; gap: 12px; min-height: 48px; background: none; color: #e3e8ff; text-align: left; }
+.tools button { display: flex; align-items: center; gap: 12px; min-height: 48px; background: none; color: var(--on-night); text-align: left; }
 .tools button[aria-current] { font-weight: 650; }
 main { grid-area: main; background: var(--sheet); padding: 28px clamp(20px, 5vw, 64px) 64px; min-width: 0; }
 main > * { max-width: 760px; margin-inline: auto; }
@@ -91,17 +105,22 @@ main > * { max-width: 760px; margin-inline: auto; }
 #view { margin-block-start: 32px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 #view header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 /* Kepala halaman: langit malam dan rubah dengan pose sesuai isinya. Di Hari ini menyambung ke deretan hari. */
-#view header { position: relative; min-height: 132px; padding: 16px 152px 16px 20px; border-radius: 14px; color: #fff; background: linear-gradient(120deg, var(--night), #3448cf) var(--night); }
+#view header { position: relative; min-height: 132px; padding: 16px 152px 16px 20px; border-radius: 14px; color: var(--on-head); background: linear-gradient(120deg, var(--night), var(--dawn)) var(--night); }
 /* Langitnya lapisan sendiri: hanya digeser, tidak digambar ulang tiap saat, jadi ringan untuk HP. */
 .sky { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
-.sky::before { content: ""; position: absolute; inset: 0 0 0 -360px; background: url(langit.svg); animation: drift 24s var(--since) linear infinite; }
-.sky::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 86% 100%, rgb(255 122 51 / .6), transparent 42%), linear-gradient(90deg, var(--night) 45%, transparent 62%); }
+.sky::before { content: ""; position: absolute; inset: 0 0 0 -360px; background: var(--langit); animation: drift 24s var(--since) linear infinite; }
+.sky::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 86% 100%, var(--glow), transparent 42%), linear-gradient(90deg, var(--night) 45%, transparent 62%); }
 .sky i { position: absolute; top: 12%; right: -10%; width: 70px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #fff, transparent); opacity: 0; animation: meteor 24s var(--since) linear infinite; }
 :root[data-still] .sky::before, :root[data-still] .sky i { animation: none; }
+/* Panda: daun bambu jatuh pelan di depan batang bambu. */
+:root[data-panda] .sky::before { inset: -360px 0 0 -360px; animation-name: gugur; }
+:root[data-panda] .sky i { inset: 0; width: auto; height: auto; background: url(bambu.svg) right / auto 100% no-repeat; opacity: .5; animation: none; }
+:root[data-panda][data-dark] .sky i { opacity: .1; }
+@keyframes gugur { to { transform: translate(360px, 360px); } }
 @keyframes drift { to { transform: translateX(360px); } }
 @keyframes meteor { 0%, 92% { opacity: 0; transform: rotate(-24deg); } 93% { opacity: 1; } 96%, 100% { opacity: 0; transform: rotate(-24deg) translateX(-300px); } }
 .heading { position: relative; display: grid; gap: 6px; }
-.heading p { color: #dfe5ff; }
+.heading p { color: var(--on-week); }
 #view header::after { content: ""; position: absolute; right: 16px; bottom: 0; width: 117px; height: 135px; background: url(rubah.svg) top / 100% no-repeat; transform-origin: bottom; }
 #view header[data-type=task]::after { background-image: url(rubah-tugas.svg); }
 #view header[data-type=note]::after { background-image: url(rubah-catatan.svg); }
@@ -109,6 +128,14 @@ main > * { max-width: 760px; margin-inline: auto; }
 #view header[data-type=password]::after { background-image: url(rubah-password.svg); }
 #view header:has(+ .week) { min-height: 156px; padding-right: 168px; margin-bottom: -20px; border-radius: 14px 14px 0 0; }
 #view header:has(+ .week)::after { width: 138px; height: 160px; }
+/* Gambar panda lebih lebar daripada rubah dan duduk di dasar. */
+:root[data-panda] #view header::after { right: 8px; width: 132px; height: 124px; background-position: bottom; }
+:root[data-panda] #view header:has(+ .week)::after { width: 156px; height: 146px; }
+:root[data-panda] #view header::after { background-image: url(panda-hari-ini.svg); }
+:root[data-panda] #view header[data-type=task]::after { background-image: url(panda-tugas.svg); }
+:root[data-panda] #view header[data-type=note]::after { background-image: url(panda-catatan.svg); }
+:root[data-panda] #view header[data-type=comic]::after { background-image: url(panda-komik.svg); }
+:root[data-panda] #view header[data-type=password]::after { background-image: url(panda-password.svg); }
 /* #gerak menyalakan animasi di dalam gambarnya. Tanpa itu gambarnya diam. */
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-still]) #view header::after { background-image: url(rubah-gerak.svg); }
@@ -116,6 +143,11 @@ main > * { max-width: 760px; margin-inline: auto; }
   :root:not([data-still]) #view header[data-type=note]::after { background-image: url(rubah-catatan.svg#gerak); }
   :root:not([data-still]) #view header[data-type=comic]::after { background-image: url(rubah-komik.svg#gerak); }
   :root:not([data-still]) #view header[data-type=password]::after { background-image: url(rubah-password.svg#gerak); }
+  :root[data-panda]:not([data-still]) #view header::after { background-image: url(panda-hari-ini.svg#gerak); }
+  :root[data-panda]:not([data-still]) #view header[data-type=task]::after { background-image: url(panda-tugas.svg#gerak); }
+  :root[data-panda]:not([data-still]) #view header[data-type=note]::after { background-image: url(panda-catatan.svg#gerak); }
+  :root[data-panda]:not([data-still]) #view header[data-type=comic]::after { background-image: url(panda-komik.svg#gerak); }
+  :root[data-panda]:not([data-still]) #view header[data-type=password]::after { background-image: url(panda-password.svg#gerak); }
 }
 /* Rubah melompat saat semua tugas hari ini selesai atau komik tamat. */
 #view header.arrive::after { animation: arrive .32s cubic-bezier(.2, .9, .3, 1.2); }
@@ -123,6 +155,8 @@ main > * { max-width: 760px; margin-inline: auto; }
 @keyframes arrive { from { transform: scale(.9, .7); } }
 @keyframes nod { 45% { transform: translateY(-6px) rotate(-3deg); } }
 #view header.cheer::after { animation: jump .45s cubic-bezier(.3, .7, .4, 1) 2; }
+:root[data-panda] #view header.cheer::after { transform-origin: 50% 60%; animation: guling 1s cubic-bezier(.45, 0, .3, 1); }
+@keyframes guling { 15% { transform: scale(1.06, .88); } 50% { transform: translateY(-10px) rotate(180deg); } 85% { transform: rotate(360deg) scale(1.06, .9); } to { transform: rotate(360deg); } }
 @keyframes jump { 40% { transform: translateY(-14px) rotate(-5deg); } 75% { transform: scaleY(.95); } }
 #view section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
 .add { position: relative; display: flex; align-items: center; gap: 8px; }
@@ -130,12 +164,12 @@ main > * { max-width: 760px; margin-inline: auto; }
 
 /* Tujuh laci hari: yang terpilih menyatu dengan daftar di bawahnya, sama seperti menu. */
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 6px 4px 0; background: var(--night); }
-.week button { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 10px 0; min-height: 92px; border-radius: 10px 10px 0 0; background: none; color: #ccd5ff; }
+.week button { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 10px 0; min-height: 92px; border-radius: 10px 10px 0 0; background: none; color: var(--on-week); }
 .week button { position: relative; z-index: 1; }
 .week button[aria-pressed=true] { z-index: 0; color: var(--cobalt); } /* lacinya lewat di belakang angka hari lain */
 .week button[aria-pressed=true]::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--sheet); }
 .week span { font-size: min(.875rem, 4vw); }
-.week b { font-family: var(--judul); font-size: min(1.25rem, 6vw); line-height: 1.2; font-weight: 650; color: #fff; font-variant-numeric: tabular-nums; }
+.week b { font-family: var(--judul); font-size: min(1.25rem, 6vw); line-height: 1.2; font-weight: 650; color: var(--on-head); font-variant-numeric: tabular-nums; }
 .week [aria-pressed=true] b { color: var(--ink); }
 .week .count { min-width: 22px; padding: 0 6px; border-radius: 11px; line-height: 22px; background: var(--fox); color: var(--on-fox); font-weight: 600; }
 
@@ -463,6 +497,8 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
   #view header::after { right: 10px; width: 89px; height: 102px; }
   #view header:has(+ .week) { margin-bottom: -14px; min-height: 128px; padding-right: 132px; }
   #view header:has(+ .week)::after { right: 10px; width: 116px; height: 134px; }
+  :root[data-panda] #view header::after { right: 2px; width: 106px; height: 98px; }
+  :root[data-panda] #view header:has(+ .week)::after { right: 2px; width: 130px; height: 122px; }
   nav { position: fixed; z-index: 2; inset: auto 0 0; flex-direction: row; gap: 0; padding: 0 6px calc(6px + env(safe-area-inset-bottom)); background: var(--night); align-self: auto; }
   nav button { flex: 1; min-width: 0; min-height: 60px; flex-direction: column; justify-content: center; gap: 2px; padding: 0 2px; font-size: min(.875rem, 4vw); border-radius: 0 0 12px 12px; }
   nav button::before { transform: scaleY(0); transform-origin: top; }
