@@ -1059,15 +1059,16 @@ const pages = {
       panel('master', 'Master password', !localStorage.getItem(STORE) ? 'Belum dibuat' : lock ? 'Terbuka' : 'Terkunci',
         h('p', null, 'Hanya bagian Password yang dikunci dan dienkripsi. Bagian itu terkunci sendiri setelah 5 menit tanpa aktivitas. Master password yang lupa tidak bisa dipulihkan.'),
         lock ? btn('Ganti master password', changePassword) : btn('Buka bagian Password', () => go('password'))),
-      panel('look', 'Tampilan', `${THEMES.find(([v]) => v === (localStorage.getItem(THEME) ?? ''))[1]}, ${petName().toLowerCase()} ${localStorage.getItem(STILL) ? 'diam' : 'bergerak'}`,
-        h('div', { className: 'chips', role: 'group', 'aria-label': 'Tema' }, THEMES.map(([value, text]) => btn(text, () => setLook(THEME, value), { 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` }))),
-        h('div', { className: 'chips', role: 'group', 'aria-label': 'Gambar' }, PETS.map(([value, text]) => btn(text, () => setLook(PET, value), { 'aria-pressed': String(text === petName()), 'data-k': `g${value}` }))),
+      panel('look', 'Tampilan', `${petName()} ${localStorage.getItem(STILL) ? 'diam' : 'bergerak'}, warna ${THEMES.find(([v]) => v === (localStorage.getItem(THEME) ?? ''))[1].toLowerCase()}`,
+        h('h3', null, 'Hewan'),
+        h('div', { className: 'chips', role: 'group', 'aria-label': 'Hewan' }, PETS.map(([value, text]) => btn(text, () => setLook(PET, value), { 'aria-pressed': String(text === petName()), 'data-k': `g${value}` }))),
         h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
           onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); render(); } }), 'Gambar dan latar bergerak'),
-        h('p', null, `Gerakan ${petName().toLowerCase()} berbeda di setiap bagian. ${petName()} ${petName() === 'Panda' ? 'berguling' : 'melompat'} saat semua tugas hari ini selesai.`))),
+        h('p', null, `Gerakan ${petName().toLowerCase()} berbeda di setiap bagian. ${petName()} ${petName() === 'Panda' ? 'berguling' : 'melompat'} saat semua tugas hari ini selesai.`),
+        h('div', { className: 'pick' }, h('h3', null, 'Warna'), h('div', { className: 'icons', role: 'group', 'aria-label': 'Warna' }, THEMES.map(([value, text, sign]) => btn(icon(sign), () => setLook(THEME, value), { 'aria-label': text, title: text, 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` })))))),
   ] },
 };
-const THEMES = [['', 'Ikut perangkat'], ['terang', 'Terang'], ['gelap', 'Gelap']];
+const THEMES = [['', 'Ikut perangkat', 'device'], ['terang', 'Terang', 'today'], ['gelap', 'Gelap', 'moon']];
 const PETS = [['', 'Rubah'], ['panda', 'Panda']];
 const petName = () => PETS.find(([v]) => v === (localStorage.getItem(PET) ?? ''))?.[1] ?? 'Rubah';
 function setLook(key, value) {

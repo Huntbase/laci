@@ -396,8 +396,15 @@ details[open]::details-content { height: auto; }
 .setting summary span { grid-row: 2; font-size: .875rem; }
 .setting summary::after { content: ""; grid-area: 1 / 2 / 3; width: 9px; height: 9px; margin-right: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .32s var(--halus); }
 .setting[open] summary::after { transform: rotate(-135deg); }
-.inside { display: grid; gap: 4px; justify-items: start; max-width: 60ch; padding-bottom: 20px; }
+.inside { display: grid; gap: 4px; justify-items: start; padding-bottom: 20px; }
 .setting p { color: var(--muted); }
+.inside h3 { font-size: 1rem; font-weight: 650; }
+.inside > :not(.pick) { max-width: 60ch; }
+/* Judul di kiri, pilihan bergambar di kanan. */
+.pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-top: 16px; }
+.icons { display: flex; padding: 3px; border-radius: 11px; background: var(--soft); }
+.setting .icons button { display: grid; place-items: center; width: 48px; margin: 0; padding: 0; background: none; box-shadow: none; color: var(--muted); }
+.setting .icons button[aria-pressed=true] { background: var(--button); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
 .setting button { margin-top: 8px; }
 .bin { display: grid; width: 100%; }
 .bin li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; }

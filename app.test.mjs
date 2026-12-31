@@ -1787,6 +1787,7 @@ e2e('tema panda: dipilih di Pengaturan, tersimpan, berguling saat semua selesai,
   const bar = () => run(() => document.querySelector('meta[name=theme-color]').content), fox = await bar();
   await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=gpanda]').click(); await T.wait(() => document.documentElement.hasAttribute('data-panda'), 'tema panda'); });
   assert.equal(await run(() => document.querySelector('[data-k=gpanda]').getAttribute('aria-pressed')), 'true');
+  assert.deepEqual(await run(() => [...document.querySelectorAll('[data-k=slook] + .inside [role=group]')].map(g => `${g.ariaLabel}: ${[...g.children].map(b => b.ariaLabel ?? b.textContent)}`)), ['Hewan: Rubah,Panda', 'Warna: Ikut perangkat,Terang,Gelap']);
   await tab.open();
   assert.ok(await run(() => document.documentElement.hasAttribute('data-panda')));
   assert.notEqual(await bar(), fox);
