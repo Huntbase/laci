@@ -63,6 +63,7 @@ const trash = () => [data, vault].flatMap(b => b?.items ?? []).filter(i => i.tra
 const byName = (a, b) => a.title.localeCompare(b.title, 'id');
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const glide = () => calm() ? 'instant' : 'smooth'; // cara menggulir ke tempat lain
 let toastTimer;
 function toast(text, action, run) {
   clearTimeout(toastTimer);
@@ -254,7 +255,12 @@ function dateField({ id, name }, label, value) {
     const hadFocus = cal.contains(document.activeElement);
     cal.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
-    if (open) { cursor = new Date(`${input.value || today()}T00:00`); draw(true); cal.scrollIntoView({ block: 'nearest' }); }
+    if (open) {
+      cursor = new Date(`${input.value || today()}T00:00`);
+      draw(true, true);
+      // Layar pendek tidak memuat seluruh kalender: yang penting tanggal terpilihnya terlihat.
+      (cal.offsetHeight + 90 > dialog.clientHeight ? document.activeElement : cal).scrollIntoView({ block: 'nearest', behavior: glide() });
+    }
     else if (hadFocus) toggle.focus();
   };
   const move = (days, months = 0) => {
@@ -263,7 +269,7 @@ function dateField({ id, name }, label, value) {
       cursor = new Date(cursor.getFullYear(), cursor.getMonth() + months, Math.min(cursor.getDate(), last));
     } else cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + days);
   };
-  const draw = focusDay => {
+  const draw = (focusDay, preventScroll) => {
     const y = cursor.getFullYear(), m = cursor.getMonth();
     const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
       const date = iso(new Date(y, m, i + 1));
@@ -282,7 +288,7 @@ function dateField({ id, name }, label, value) {
         const go = { ArrowLeft: [-1], ArrowRight: [1], ArrowUp: [-7], ArrowDown: [7], PageUp: [0, -1], PageDown: [0, 1] }[e.key];
         if (go) { e.preventDefault(); move(...go); draw(true); }
       } }, ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map(d => h('span', { 'aria-hidden': 'true' }, d)), days));
-    if (focusDay) cal.querySelector('.days [tabindex="0"]').focus();
+    if (focusDay) cal.querySelector('.days [tabindex="0"]').focus({ preventScroll });
   };
   cal.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); show(false); } });
   sync();
@@ -825,6 +831,7 @@ function slide(bar) {
     if (Math.abs(from - e.clientX - bar.scrollLeft) > 4) moved = true;
     if (moved) bar.scrollLeft = from - e.clientX;
   });
+  bar.addEventListener('dragstart', e => e.preventDefault()); // kalau tidak, browser menyeret gambar sampulnya
   bar.addEventListener('click', e => { if (moved) { e.stopPropagation(); moved = false; } }, true); // menggeser bukan menekan
   return bar;
 }
@@ -833,8 +840,8 @@ function placeSlide(left) {
   if (!bar) return;
   bar.scrollLeft = left;
   const a = bar.getBoundingClientRect(), b = bar.querySelector('[aria-pressed=true]').getBoundingClientRect();
-  if (b.right > a.right - 48) bar.scrollLeft += b.right - a.right + 48;
-  if (b.left < a.left + 48) bar.scrollLeft -= a.left + 48 - b.left;
+  const by = b.left < a.left + 48 ? b.left - a.left - 48 : Math.max(0, b.right - a.right + 48);
+  if (by) bar.scrollBy({ left: by, behavior: glide() });
 }
 const PER_PAGE = { note: 6, comic: 10 };
 let part = 0; // halaman yang terbuka di Catatan atau Komik, mulai dari 0
@@ -863,7 +870,7 @@ function finder(type, items, none, draw) {
       part = to;
       fill();
       focusKey(key);
-      if (out.getBoundingClientRect().top < 0) view.querySelector('.find').scrollIntoView();
+      if (out.getBoundingClientRect().top < 0) view.querySelector('.find').scrollIntoView({ behavior: glide() });
       move(out.firstElementChild, { opacity: 0, transform: `translateX(${side * 28}px)` }, 280);
     };
     out.replaceChildren(...hits.length ? [list(type, hits.slice(part * size, (part + 1) * size)), last ? pager(type, last, go) : ''] : [empty(items.length ? `Tidak ada ${FORMS[type].name} yang cocok${filter[type] ? ` di ${filter[type]}` : ''}. Coba kata lain.` : none)]);

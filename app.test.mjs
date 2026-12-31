@@ -27,7 +27,8 @@ before(async () => {
   profile = mkdtempSync(join(tmpdir(), 'laci-uji-'));
   // Tab di belakang kadang macet di dalam Chrome saat komputer sibuk (Chrome 160, sekitar 1 dari 10), setelah kode Laci selesai. Tiga pilihan ini mencegahnya.
   const awake = ['--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'];
-  chrome = spawn(CHROME, ['--headless=new', ...awake, '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Profil baru mengunduh ekstensi yang terdaftar di PC dan komponen Chrome, lalu sisanya tertinggal di folder Temp.
+  chrome = spawn(CHROME, ['--headless=new', '--disable-extensions', '--disable-component-update', '--disable-background-networking', ...awake, '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((resolve, reject) => {
     let log = '';
     chrome.stderr.on('data', d => { log += d; const m = log.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
@@ -1368,7 +1369,7 @@ e2e('Komik dan Catatan: saringan satu baris yang bisa digeser, dan pencarian di 
   await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: true });
   await tab.cdp('Page.bringToFront');
   await tab.open();
-  const bar = () => run(() => { const b = document.querySelector('.slide'), r = b.getBoundingClientRect(), on = b.querySelector('[aria-pressed=true]').getBoundingClientRect(); return { x: b.scrollLeft, y: r.top + r.height / 2, high: r.height, more: b.scrollWidth > b.clientWidth, seen: on.left >= 0 && on.right <= innerWidth, on: b.querySelector('[aria-pressed=true]').textContent, wide: document.documentElement.scrollWidth > innerWidth }; });
+  const bar = () => run(async () => { const b = document.querySelector('.slide'); for (let still = 0, x = b.scrollLeft; still < 10; x = b.scrollLeft) { await new Promise(r => requestAnimationFrame(r)); still = b.scrollLeft === x ? still + 1 : 0; } const r = b.getBoundingClientRect(), on = b.querySelector('[aria-pressed=true]').getBoundingClientRect(); return { x: b.scrollLeft, y: r.top + r.height / 2, high: r.height, more: b.scrollWidth > b.clientWidth, seen: on.left >= 0 && on.right <= innerWidth, on: b.querySelector('[aria-pressed=true]').textContent, wide: document.documentElement.scrollWidth > innerWidth }; });
   const titles = () => run(() => [...document.querySelectorAll('#view .title')].map(e => e.textContent));
   const type = value => run(value => { const i = document.querySelector('[data-k=find]'); i.focus(); i.value = value; i.dispatchEvent(new Event('input', { bubbles: true })); return i.isConnected && document.activeElement === i; }, value);
   for (const [page, last, query, expected] of [['Komik', 'Berhenti', 'blue', ['Blue Lock']], ['Catatan', 'Rumah', 'KUNYIT', ['Catatan Resep']]]) {
@@ -1563,6 +1564,52 @@ e2e('jenis catatan: dipilih dari dropdown, dan jenis baru dibuat di dalamnya', a
     return { ...out, saved: T.stored().map(i => [i.label, 'newLabel' in i]) };
   });
   assert.deepEqual(r, { tag: 'SELECT', first: ['Tanpa jenis', 'Ide', 'Penting', 'Belanja', 'Resep', 'Buat jenis baru…'], hidden: false, focused: true, emptyRefused: true, kept: 'Olahraga', saved: [['', false]] });
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('gulir ke tempat lain meluncur, dan langsung kalau perangkat mengurangi gerakan', async t => {
+  const { tab, run } = await laci(t);
+  const labels = ['Resep masakan', 'Ide konten', 'Belanja bulanan', 'Penting sekali', 'Kerja kantor', 'Kuliah malam'];
+  await seed(run, labels.flatMap((label, n) => [1, 2].map(i => ({ type: 'note', title: `Catatan ${n}${i}`, label, body: 'isi '.repeat(40) }))), labels);
+  // Mencatat posisi di setiap gambar layar: berapa langkah, dan di mana berhentinya.
+  const track = (key, read) => run(async (key, read) => {
+    const at = () => Math.round(read === 'layar' ? scrollY : read === 'saringan' ? document.querySelector('.chips').scrollLeft : [...document.querySelectorAll('dialog, dialog *')].reduce((sum, e) => sum + e.scrollTop, 0));
+    const seen = [at()], on = [...document.querySelectorAll('dialog[open] .date, [data-k]')].find(e => key === 'date' ? e.matches('.date') : e.dataset.k === key); on.click();
+    for (let still = 0; still < 20;) { await new Promise(r => requestAnimationFrame(r)); if (at() === seen.at(-1)) still++; else { still = 0; seen.push(at()); } }
+    return { from: seen[0], to: seen.at(-1), steps: seen.length - 1 };
+  }, key, read);
+  const results = [];
+  for (const value of ['no-preference', 'reduce']) {
+    await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 520, deviceScaleFactor: 1, mobile: true });
+    await tab.cdp('Page.bringToFront'); // tab di belakang jarang digambar
+    await tab.open(); await run(async () => { await T.click('Catatan'); scrollTo(0, 1e5); });
+    // Detik pertama browser baru masih tersendat menyiapkan gambar: tunggu sampai 30 gambar layar berturut-turut lancar.
+    await run(async () => { for (let calm = 0, last = performance.now(); calm < 30;) { const now = await new Promise(r => requestAnimationFrame(() => r(performance.now()))); calm = now - last < 40 && !document.querySelector('.warm') ? calm + 1 : 0; last = now; } });
+    const page = await track('next', 'layar'), chip = await track('fKuliah malam', 'saringan');
+    await run(async () => { await T.click('Tugas'); await T.click('Tambah tugas'); }); await sleep(400);
+    results.push({ page, chip, calendar: await track('date', 'formulir') });
+    assert.ok(await run(() => { const b = document.activeElement.getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === document.activeElement && document.activeElement.matches('.days button'); }), 'tanggal terpilih tertutup');
+  }
+  const [smooth, calm] = results;
+  for (const part of ['page', 'chip', 'calendar']) {
+    assert.ok(smooth[part].steps > 4, `${part} melompat: ${JSON.stringify(smooth[part])}`);
+    assert.equal(calm[part].steps, 1, `${part} tidak langsung: ${JSON.stringify(calm[part])}`);
+    assert.ok(Math.abs(smooth[part].to - calm[part].to) <= 3, `${part} berhenti di tempat lain: ${JSON.stringify([smooth[part], calm[part]])}`);
+  }
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('Lanjut baca bisa ditarik dengan mouse, juga dari sampul bergambar', async t => {
+  const { tab, run } = await laci(t);
+  const cover = await run(() => { const c = document.createElement('canvas'); c.width = 60; c.height = 90; c.getContext('2d').fillRect(0, 0, 60, 90); return c.toDataURL('image/jpeg'); });
+  await seed(run, [0, 1, 2, 3, 4].map(n => ({ type: 'comic', title: 'Komik ' + n, status: 'Dibaca', chapter: 1, cover })));
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
+  await tab.open();
+  const at = await run(() => { const shelf = document.querySelector('.strip .shelf'); shelf.scrollIntoView({ block: 'center' }); const b = shelf.querySelectorAll('img')[2].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + 30 }; });
+  const mouse = (type, by) => tab.cdp('Input.dispatchMouseEvent', { type, x: at.x - by, y: at.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  await mouse('mousePressed', 0); for (const by of [20, 60, 110]) await mouse('mouseMoved', by); await mouse('mouseReleased', 110);
+  assert.deepEqual(await run(() => [Math.round(document.querySelector('.strip .shelf').scrollLeft), !!document.querySelector('dialog[open]')]), [110, false]);
   assert.deepEqual(tab.errors, []);
 });
 

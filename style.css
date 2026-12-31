@@ -402,6 +402,7 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
 .date { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); background: var(--field); white-space: normal; text-align: left; }
 .date svg { color: var(--cobalt); }
 .date[aria-expanded=true] { border-color: var(--cobalt); }
+.calendar, .days button { scroll-margin-bottom: 90px; } /* berhenti di atas tombol Simpan yang menempel di bawah */
 .calendar { padding: 12px; border-radius: 12px; background: var(--map); }
 .month { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .month button { width: 44px; padding: 0; font-size: 1.5rem; line-height: 1; background: none; }
