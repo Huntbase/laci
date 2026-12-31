@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLock, seal, openVault, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, split, quickDate, isList, hasBox, toList, clearList, tickLine, calendarLink, calendarFile, fromCsv } from './vault.js';
+import { createLock, seal, openVault, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, split, quickDate, quickTask, purge, isList, hasBox, toList, clearList, tickLine, calendarLink, calendarFile, fromCsv } from './vault.js';
 
 const item = (id, updated, title = id) => ({ id, updated, title });
 
@@ -94,6 +94,32 @@ test('tanggal dibaca di depan, di tengah, singkatan, nama bulan, dan beberapa ha
   assert.equal(read('kumpul laporan sebelum jumat'), 'kumpul laporan sebelum jumat|2027-01-01|');
   assert.equal(read('besok beli Majalah Minggu Pagi'), 'beli Majalah Minggu Pagi|2026-12-30|');
   assert.equal(read('bayar kas tiap bulan tanggal 5'), 'bayar kas|2027-01-05|Bulanan');
+});
+
+test('jam dibaca dari tugas, dan yang meragukan dibiarkan', () => {
+  const read = text => { const r = quickTask(text, '2026-12-29', ''); return [r.title, [r.due, ...(r.also ?? [])].join('+'), r.repeat ?? '', r.time ?? ''].join('|'); }; // Selasa
+  assert.equal(read('besok jam 3 sore rapat'), 'rapat|2026-12-30||15:00');
+  assert.equal(read('besok ulangan mtk jam 7'), 'ulangan mtk|2026-12-30||07:00');
+  assert.equal(read('rapat jam 15.30 besok'), 'rapat|2026-12-30||15:30');
+  assert.equal(read('makan malam jam 7'), 'makan malam|||19:00');
+  assert.equal(read('besok sore jam 4 futsal'), 'futsal|2026-12-30||16:00');
+  assert.equal(read('nonton jam 7 malam minggu'), 'nonton malam|2027-01-02||19:00');
+  assert.equal(read('les jam setengah 8 malam'), 'les|||19:30');
+  assert.equal(read('arisan jam setengah 1 siang'), 'arisan|||12:30');
+  assert.equal(read('bangun jam 05.00'), 'bangun|||05:00');
+  assert.equal(read('rapat jam 3'), 'rapat|||15:00');
+  assert.equal(read('gym tiap senin kamis jam 6'), 'gym|2026-12-31+2027-01-04|Mingguan|06:00');
+  assert.equal(read('kumpul sebelum jam 5'), 'kumpul sebelum jam 5|||17:00');
+  for (const same of ['jam 3', 'kerja 8 jam', 'jaga jam 3-5', 'jaga jam 8 sampai 10', 'tidur jam 2 malam', 'rapat jam 25', 'masak 2 jam 30 menit', 'beli jam']) assert.equal(read(same), `${same}|||`);
+});
+
+test('tempat sampah: hilang setelah 30 hari, dan yang dikembalikan perangkat lain tetap menang', () => {
+  const day = 86_400_000, gone = { ...item('a', 100), trashed: 100 }, box = { ...emptyData(), items: [gone, { ...item('b', 100), trashed: 100 + day }, item('c', 1)] };
+  assert.equal(purge(box, 99 + 30 * day), false);
+  assert.equal(purge(box, 100 + 30 * day), true);
+  assert.deepEqual(box.items.map(i => i.id), ['b', 'c']);
+  assert.deepEqual(merge(box, { ...emptyData(), items: [gone] }).items.map(i => i.id), ['b', 'c']);
+  assert.ok(merge(box, { ...emptyData(), items: [{ ...gone, trashed: 0, updated: 101 }] }).items.some(i => i.id === 'a'));
 });
 
 test('daftar centang tersimpan sebagai teks', () => {

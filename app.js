@@ -1,4 +1,4 @@
-import { createLock, seal, openVault, openWithKey, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, REPEATS, split, quickDate, calendarLink, calendarFile, fromCsv, same, newSyncKey, syncLock, isList, hasBox, toList, clearList, tickLine } from './vault.js';
+import { createLock, seal, openVault, openWithKey, parseFile, merge, emptyData, randomPassword, safeUrl, fromShare, nextChapter, nextDue, REPEATS, split, quickDate, quickTask, leakCount, purge, calendarLink, calendarFile, fromCsv, same, newSyncKey, syncLock, isList, hasBox, toList, clearList, tickLine } from './vault.js';
 import * as server from './sinkron.js';
 
 const STORE = 'laci-vault'; // password, terenkripsi
@@ -53,9 +53,11 @@ const today = (plus = 0) => {
   d.setDate(d.getDate() + plus);
   return iso(d);
 };
+const niceTime = t => t.replace(':', '.');
 const niceDate = d => new Date(`${d}T00:00`).toLocaleDateString('id', { weekday: 'short', day: 'numeric', month: 'short' });
 const boxOf = type => type === 'password' ? vault : data;
-const of = type => (boxOf(type)?.items ?? []).filter(i => i.type === type);
+const of = type => (boxOf(type)?.items ?? []).filter(i => i.type === type && !i.trashed);
+const trash = () => [data, vault].flatMap(b => b?.items ?? []).filter(i => i.trashed).sort((a, b) => b.trashed - a.trashed);
 const byName = (a, b) => a.title.localeCompare(b.title, 'id');
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -77,7 +79,8 @@ function toast(text, action, run) {
 // ---------- simpan ----------
 const saveFailed = e => {
   console.error(e);
-  toast(e instanceof DOMException ? 'Perubahan belum tersimpan. Penyimpanan perangkat mungkin penuh.' : e.message, 'Coba lagi', save);
+  if (e instanceof DOMException && trash().length) toast('Perubahan belum tersimpan. Penyimpanan perangkat mungkin penuh.', 'Kosongkan sampah', emptyTrash);
+  else toast(e instanceof DOMException ? 'Perubahan belum tersimpan. Penyimpanan perangkat mungkin penuh.' : e.message, 'Coba lagi', save);
   return false;
 };
 // Selalu gabungkan dengan isi penyimpanan sebelum menulis: sinyal dari tab lain bisa terlewat.
@@ -126,13 +129,20 @@ function drop(item) {
   box.deleted[item.id] = Math.max(Date.now(), item.updated);
   save();
 }
+// Yang dihapus pindah dulu ke tempat sampah di Pengaturan.
 function remove(item) {
-  drop(item);
-  toast(`"${item.title}" dihapus.`, 'Urungkan', () => {
-    const { deleted } = boxOf(item.type), at = deleted[item.id];
-    delete deleted[item.id];
-    put({ ...item, updated: at }); // harus lebih baru dari tanda hapusnya
-  });
+  const now = boxOf(item.type).items.find(i => i.id === item.id) ?? item;
+  put(now, { trashed: Date.now() });
+  toast(`"${item.title}" dihapus.`, 'Urungkan', () => put(now));
+}
+async function emptyTrash() {
+  const count = trash().length;
+  if (!count || !await ask(`Hapus ${count} item di tempat sampah selamanya? Ini tidak bisa diurungkan.`, 'Hapus selamanya')) return;
+  for (const box of [data, vault]) if (box) purge(box, Infinity);
+  if (await save()) toast('Tempat sampah dikosongkan.');
+}
+function tidyTrash() {
+  if ([data, vault].filter(b => b && purge(b, Date.now())).length) save();
 }
 
 // Tab lain menulis data: gabungkan supaya tidak saling menimpa.
@@ -161,13 +171,14 @@ async function lockVault() {
   await queue;
   if (unsaved) return toast('Belum dikunci, karena password terbaru belum tersimpan.', 'Coba lagi', save);
   vault = lock = gateForm = undefined;
+  leaks.clear();
   if (dialog.querySelector('form')?.dataset.secret) dialog.close();
   $('toast').replaceChildren(); // tombol Urungkan bisa memegang password
   render();
 }
 const checkClock = () => {
   if (lock && Date.now() - lastActive > IDLE) lockVault();
-  if (drawnOn !== today()) { day = 0; render(); } // lewat tengah malam saat Laci tetap terbuka
+  if (drawnOn !== today()) { day = 0; tidyTrash(); render(); } // lewat tengah malam saat Laci tetap terbuka
 };
 setInterval(checkClock, 10_000);
 for (const e of ['pointerdown', 'keydown', 'wheel']) addEventListener(e, () => { checkClock(); lastActive = Date.now(); }, { passive: true });
@@ -187,7 +198,7 @@ async function copy(text, what, secret) {
 
 // ---------- formulir ----------
 const FORMS = {
-  task: { name: 'tugas', fields: [['title', 'Tugas', { required: true }], ['due', 'Tanggal', { type: 'date' }], ['repeat', 'Ulangi', { options: [ONCE, ...REPEATS], more: true }], ['note', 'Keterangan', { area: 3, more: true }]] },
+  task: { name: 'tugas', fields: [['title', 'Tugas', { required: true }], ['due', 'Tanggal', { type: 'date' }], ['time', 'Jam', { type: 'time' }], ['repeat', 'Ulangi', { options: [ONCE, ...REPEATS], more: true }], ['note', 'Keterangan', { area: 3, more: true }]] },
   comic: { name: 'komik', fields: [
     ['title', 'Judul', { required: true }],
     ['chapter', 'Chapter terakhir dibaca', { type: 'number', min: 0, step: 'any', inputMode: 'decimal' }],
@@ -376,6 +387,12 @@ function field([name, label, opt], value = '') {
     })) : input);
 }
 
+// Kotak pesan bisa sedang berada di dalam dialog: jangan ikut terbuang bersama isi lamanya.
+function fillDialog(content) {
+  const el = $('toast');
+  if (dialog.open) dialog.replaceChildren(content, ...(dialog.contains(el) ? [el] : []));
+  else { document.body.append(el); dialog.replaceChildren(content); }
+}
 let returnTo;
 function openDialog(title, body, submitText, onsubmit, { extra, secret } = {}) {
   const submit = h('button', { className: 'main' }, submitText);
@@ -394,8 +411,7 @@ function openDialog(title, body, submitText, onsubmit, { extra, secret } = {}) {
   }, h('h2', { id: 'dialog-title' }, title), body, error,
   h('div', { className: 'actions' }, extra, btn('Batal', closeDialog, { className: 'quiet end' }), submit));
   returnTo = document.activeElement?.dataset.k;
-  document.body.append($('toast'));
-  dialog.replaceChildren(form);
+  fillDialog(form);
   dialog.showModal();
 }
 async function closeDialog() {
@@ -422,16 +438,16 @@ dialog.addEventListener('close', () => {
 const spoken = (due, repeat, also = []) => `${[due, ...also].filter(Boolean).map(niceDate).join(' dan ')}${repeat ? `, ${repeat.toLowerCase()}` : ''}`;
 // Satu kalimat bisa berisi beberapa hari ("gym tiap senin kamis"): tiap hari menjadi tugasnya sendiri.
 function addTasks(title, base, extra = {}) {
-  const { due, also = [], ...read } = quickDate(title, today(), base), repeat = extra.repeat || read.repeat;
+  const { due, also = [], ...read } = ('time' in extra ? quickDate : quickTask)(title, today(), base), repeat = extra.repeat || read.repeat, time = extra.time ?? read.time;
   const made = [due, ...also].map(date => {
-    const item = { id: crypto.randomUUID(), type: 'task' }, start = date || (repeat ? today() : '');
-    put(item, { ...extra, title: read.title, due: start, ...(repeat && { repeat, anchor: start }) });
+    const item = { id: crypto.randomUUID(), type: 'task' }, start = date || (repeat || time ? today() : '');
+    put(item, { ...extra, title: read.title, due: start, ...(time && { time }), ...(repeat && { repeat, anchor: start }) });
     return item;
   });
   // Bisa salah menebak, jadi hasilnya selalu disebutkan dan bisa dibatalkan.
-  if (due !== base || also.length || read.repeat || read.title !== title) toast(`"${read.title}" dijadwalkan ${spoken(due || today(), repeat, also)}.`, 'Bukan tanggal', () => {
+  if (due !== base || also.length || read.repeat || read.title !== title) toast(`"${read.title}" dijadwalkan ${spoken(due || today(), repeat, also)}${time ? `, jam ${niceTime(time)}` : ''}.`, due !== base || also.length || read.repeat ? 'Bukan tanggal' : 'Bukan jam', () => {
     for (const item of made.slice(1)) drop(latest(item));
-    put(latest(made[0]), { title, due: base, repeat: extra.repeat ?? '' });
+    put(latest(made[0]), { title, due: base, repeat: extra.repeat ?? '', time: extra.time ?? '' });
   });
 }
 // draft: isinya sudah milik pengguna, jadi ditanya dulu sebelum dibuang.
@@ -456,8 +472,9 @@ function edit(type, item, preset, draft = !!preset) {
     }
     if (type === 'task') {
       if (values.repeat === ONCE) values.repeat = '';
-      if (!item && !form.elements.due.dataset.picked) return addTasks(values.title, '', { note: values.note, repeat: values.repeat });
-      if (values.repeat) values.due ||= today();
+      const { due, time } = form.elements;
+      if (!item && !due.dataset.picked) return addTasks(values.title, '', { note: values.note, repeat: values.repeat, ...(time.dataset.picked && { time: values.time }) });
+      if (values.repeat || values.time) values.due ||= today();
       values.anchor = item?.anchor && item.due === values.due ? item.anchor : values.due;
     }
     if ('label' in values) {
@@ -478,9 +495,10 @@ function edit(type, item, preset, draft = !!preset) {
   const form = dialog.querySelector('form');
   if (type === 'note') { form.className = 'note-form'; form.dataset.tint = formTint(source.label ?? ''); }
   if (type === 'task' && !item) {
-    const { title, due } = form.elements;
+    const { title, due, time } = form.elements;
     title.placeholder = 'Misalnya: besok ulangan mtk';
-    title.oninput = () => { const r = quickDate(title.value, today(), ''); due.guess(r.due, r.due || r.repeat ? spoken(r.due || today(), r.repeat, r.also) : ''); };
+    time.oninput = () => { time.dataset.picked = '1'; };
+    title.oninput = () => { const r = quickTask(title.value, today(), ''); if (!time.dataset.picked) time.value = r.time ?? ''; due.guess(r.due, r.due || r.repeat || r.time ? spoken(r.due || today(), r.repeat, r.also) : ''); };
     title.oninput();
   }
   if (draft) form.dirty = true;
@@ -587,10 +605,10 @@ function onHold(el, open) {
   for (const e of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(e, stop);
   el.addEventListener('contextmenu', e => { e.preventDefault(); stop(); start(); });
 }
-const latest = note => data.items.find(i => i.id === note.id) ?? note; // bisa berubah dari tab lain selagi dialognya terbuka
+const latest = note => boxOf(note.type).items.find(i => i.id === note.id) ?? note; // bisa berubah dari tab lain selagi dialognya terbuka
 // Catatan dibuka untuk dibaca dulu, supaya isinya tidak berubah tanpa sengaja.
 function readNote(note) {
-  dialog.replaceChildren(h('div', { className: 'reader', 'data-tint': tint(note.label) },
+  fillDialog(h('div', { className: 'reader', 'data-tint': tint(note.label) },
     note.label && h('span', { className: 'tag' }, note.label),
     h('h2', { id: 'dialog-title', tabIndex: -1, autofocus: true }, note.title), // fokus di atas, supaya catatan panjang tidak langsung tergulir ke tombolnya
     isList(note.body) ? checklist(note) : note.body && h('p', null, note.body),
@@ -625,8 +643,8 @@ function reschedule(tasks, due) {
 function toCalendar(task) {
   const GOOGLE = 'Google Kalender', OTHER = 'Kalender lain (file .ics)';
   openDialog('Tambah ke kalender', [
-    h('p', null, `"${task.title}", ${niceDate(task.due)}${task.repeat ? `, ${task.repeat.toLowerCase()}` : ''}.`),
-    field(['time', 'Jam', { type: 'time', required: true }], '08:00'),
+    h('p', null, `"${task.title}", ${niceDate(task.due)}${task.time ? ` jam ${niceTime(task.time)}` : ''}${task.repeat ? `, ${task.repeat.toLowerCase()}` : ''}.`),
+    field(['time', 'Jam', { type: 'time', required: true }], task.time || '08:00'),
     field(['where', 'Kalender', { options: 'standalone' in navigator ? [OTHER, GOOGLE] : [GOOGLE, OTHER] }]), // iPhone membuka file .ics langsung
     h('p', { className: 'hint' }, 'Google Kalender menerima judul dan keterangan tugas ini. Jika tugasnya diubah di Laci, kalender tidak ikut berubah.'),
   ], 'Tambahkan', ({ time, where }) => {
@@ -645,7 +663,7 @@ function itemMenu(note, from = `o${note.id}`) {
   const act = run => () => { dialog.close(); run(latest(note)); };
   returnTo = from;
   const entry = (name, text, run, props) => { const b = btn('', act(run), props); b.append(icon(name), text); return b; };
-  dialog.replaceChildren(h('div', { className: 'menu' }, h('h2', { id: 'dialog-title' }, note.title),
+  fillDialog(h('div', { className: 'menu' }, h('h2', { id: 'dialog-title' }, note.title),
     actions.map(a => entry(...a)), actions.length > 0 && h('hr'),
     entry('trash', 'Hapus', remove, { className: 'danger' }),
     btn('Batal', () => dialog.close(), { className: 'quiet' })));
@@ -660,10 +678,27 @@ const withBar = (i, b) => {
   }
   return b;
 };
+// Hasil cek kebocoran, hanya diingat selama bagian Password terbuka.
+const leaks = new Map();
+function checkLeaks() {
+  openDialog('Cek kebocoran', [
+    h('p', null, 'Password dicocokkan dengan daftar kebocoran milik Have I Been Pwned. Butuh internet.'),
+    h('p', { className: 'hint' }, 'Password aslinya tidak pernah dikirim. Yang dikirim hanya 5 huruf pertama dari sidik SHA-1-nya, lalu dicocokkan di perangkat ini.')], 'Periksa', async () => {
+    const secrets = [...new Set(of('password').map(i => i.secret))].filter(Boolean), held = lock, found = new Map();
+    try {
+      for (let n = 0; n < secrets.length; n += 8) await Promise.all(secrets.slice(n, n + 8).map(async s => found.set(s, await leakCount(s))));
+    } catch (e) { console.error(e); throw new Error('Layanan belum terjangkau. Periksa internet, lalu coba lagi.'); }
+    if (lock !== held) return; // terkunci sementara menunggu
+    for (const [secret, count] of found) leaks.set(secret, count);
+    render();
+    const bad = of('password').filter(i => leaks.get(i.secret)).length;
+    toast(bad ? `${bad} password pernah bocor. Tandanya ada di daftar.` : 'Tidak ada password yang ditemukan di daftar kebocoran.');
+  }, { secret: true });
+}
 // Dihitung di perangkat ini saja, saat bagian Password terbuka.
 const weakness = i => {
-  const twin = vault.items.find(o => o.id !== i.id && o.type === 'password' && o.secret === i.secret);
-  return twin ? `Sama dengan password ${twin.title}` : i.secret?.length < 12 ? 'Terlalu pendek, kurang dari 12 karakter' : '';
+  const twin = of('password').find(o => o.id !== i.id && o.secret === i.secret), leaked = leaks.get(i.secret);
+  return leaked ? 'Pernah bocor, segera ganti' : twin ? `Sama dengan password ${twin.title}` : i.secret?.length < 12 ? 'Terlalu pendek, kurang dari 12 karakter' : '';
 };
 const withWarning = (i, b) => {
   const text = weakness(i);
@@ -699,11 +734,19 @@ function comicCover(i) {
     h('span', { className: `title${longest > 10 || i.title.length > 32 ? ' tiny' : longest > 7 || i.title.length > 18 ? ' small' : ''}` }, i.title),
     i.status !== 'Dibaca' && h('span', { className: 'state' }, i.status));
 }
+// Kapan tugasnya. Tanggal yang sudah jelas dari halamannya diganti jamnya; jika tanggalnya tertulis, jamnya di bawah judul supaya judulnya tidak terjepit.
+const plainDay = i => !search.value.trim() && i.due === today(page === 'today' ? day : 0);
+function when(i) {
+  if (!i.due) return null;
+  const late = !i.done && i.due < today();
+  const text = plainDay(i) ? i.time && niceTime(i.time) : i.due === today() ? 'Hari ini' : page === 'today' && late ? `Terlambat ${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari` : niceDate(i.due);
+  return text && h('span', { className: late ? 'when late' : 'when' }, text);
+}
 const rows = {
   task: i => h('li', { className: i.done ? 'row done' : 'row' },
     h('label', { className: 'tick' }, h('input', { type: 'checkbox', checked: !!i.done, 'aria-label': `Selesai: ${i.title}`, 'data-k': `c${i.id}`, onchange: e => finish(i, e.target.checked, e.target.closest('li')) })),
-    opener('task', i, [i.repeat, i.note].filter(Boolean).join('. ')),
-    i.due && (search.value.trim() || i.due !== today(page === 'today' ? day : 0)) && h('span', { className: !i.done && i.due < today() ? 'when late' : 'when' }, i.due === today() ? 'Hari ini' : page === 'today' && !i.done && i.due < today() ? `Terlambat ${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari` : niceDate(i.due)),
+    opener('task', i, [i.time && !plainDay(i) && `Jam ${niceTime(i.time)}`, i.repeat, i.note].filter(Boolean).join('. ')),
+    when(i),
     !i.done && h('button', { type: 'button', className: 'quiet more', 'aria-label': `Pilihan untuk ${i.title}`, 'data-k': `m${i.id}`, onclick: () => itemMenu(i, `m${i.id}`) }, icon('more'))),
   comic: i => {
     const b = opener('comic', i, i.chapter ? ['Ch. ', h('b', null, String(i.chapter)), i.total ? ` / ${i.total}` : ''] : 'Belum dibaca');
@@ -897,7 +940,7 @@ function showRemind() {
 }
 
 // ---------- halaman ----------
-const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || a.updated - b.updated;
+const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time || '9').localeCompare(b.time || '9') || a.updated - b.updated;
 const recent = (a, b) => b.updated - a.updated;
 // Urutannya tetap selama halamannya terbuka: jika +1 memindahkan barisnya, ketukan kedua mengenai komik lain.
 let readOrder;
@@ -965,7 +1008,7 @@ const pages = {
     const all = of('password').sort(byName);
     if (!lock) return [head('Password', null, 'password', localStorage.getItem(STORE) ? 'Terkunci' : ''), gateForm ??= gate(localStorage.getItem(STORE) ? 'unlock' : 'create')];
     const weak = all.filter(weakness).length;
-    return [head('Password', 'password', 'password', all.length ? `${all.length} akun${weak ? `, ${weak} perlu diganti` : ''}` : ''), ...all.length ? finder('password', all, '', hits => [list('password', hits)]) : [say('Brankasnya siap', 'Tambah satu akun, atau pindahkan semuanya dari Chrome atau Edge sekaligus.', start('password', 'Akun pertama'), btn('Impor dari browser', importPasswords))]];
+    return [head('Password', 'password', 'password', all.length ? `${all.length} akun${weak ? `, ${weak} perlu diganti` : ''}` : ''), ...all.length ? finder('password', all, '', hits => [list('password', hits)]).toSpliced(1, 0, h('div', { className: 'chips' }, btn('Cek kebocoran', checkLeaks, { 'data-k': 'leak' }))) : [say('Brankasnya siap', 'Tambah satu akun, atau pindahkan semuanya dari Chrome atau Edge sekaligus.', start('password', 'Akun pertama'), btn('Impor dari browser', importPasswords))]];
   } },
   note: { name: 'Catatan', icon: 'note', draw() {
     const all = of('note').sort((a, b) => !!b.pinned - !!a.pinned || recent(a, b)), used = data.labels.filter(l => all.some(n => n.label === l));
@@ -991,6 +1034,7 @@ const pages = {
         autoFile && autoIssue && h('p', { className: 'error' }, 'Backup otomatis terakhir gagal. Izinkan lagi, atau pilih file lain.'),
         autoFile && autoIssue && btn('Izinkan lagi', () => needLock() || askAuto()),
         btn(autoFile ? 'Pilih file lain' : 'Pilih file', pickAuto), autoFile && btn('Hentikan', stopAuto)),
+      trashPanel(),
       inSafari && panel('install', 'Pasang di iPhone', 'Supaya data tidak terhapus',
         h('p', null, 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka. Laci yang dipasang di layar utama tidak terkena aturan itu.'), btn('Lihat caranya', showInstall)),
       panel('import', 'Impor password', 'Dari Chrome atau Edge',
@@ -1016,6 +1060,15 @@ let panelOpen = '';
 const panel = (key, title, state, ...body) => h('details', { className: 'setting', name: 'atur', open: panelOpen === key, ontoggle: e => { if (e.target.open) panelOpen = key; else if (panelOpen === key) panelOpen = ''; } },
   h('summary', { 'data-k': `s${key}` }, h('h2', null, title), h('span', null, state)), h('div', { className: 'inside' }, body));
 let doneOpen = false;
+function trashPanel() {
+  const all = trash(), shut = !lock && localStorage.getItem(STORE);
+  return panel('trash', 'Tempat sampah', all.length ? `${all.length} item` : 'Kosong',
+    h('p', null, `Yang dihapus disimpan 30 hari di sini, lalu hilang selamanya.${shut ? ' Password yang terhapus terlihat setelah bagian Password dibuka.' : ''}`),
+    all.length > 0 && h('ul', { className: 'bin' }, all.map(i => h('li', null,
+      h('span', null, h('span', { className: 'title' }, i.title), h('span', { className: 'sub' }, `${pages[i.type].name}, sisa ${Math.max(1, Math.ceil(30 - (Date.now() - i.trashed) / DAY))} hari`)),
+      btn('Kembalikan', () => { put(latest(i), { trashed: 0 }); focusKey('strash'); toast(`"${i.title}" dikembalikan.`); }, { 'aria-label': `Kembalikan ${i.title}` })))),
+    all.length > 0 && btn('Kosongkan tempat sampah', emptyTrash));
+}
 
 function results(q) {
   const found = SECTIONS.map(t => group(pages[t].name, t, of(t).filter(matches(q)).sort(byName)));
@@ -1203,7 +1256,7 @@ function showInstall() {
   const steps = [data.items.length || localStorage.getItem(STORE) ? 'Simpan backup dulu lewat Pengaturan. Data di Safari tidak ikut pindah.' : '',
     'Ketuk tombol Bagikan di Safari.', 'Pilih "Tambah ke Layar Utama".', 'Mulai sekarang buka Laci dari layar utama.'].filter(Boolean);
   if (steps.length > 3) steps.push('Di sana, buka Pengaturan, lalu Gabungkan backup.');
-  dialog.replaceChildren(h('div', { className: 'menu' }, h('h2', { id: 'dialog-title' }, 'Pasang Laci di iPhone'),
+  fillDialog(h('div', { className: 'menu' }, h('h2', { id: 'dialog-title' }, 'Pasang Laci di iPhone'),
     h('ol', null, steps.map(s => h('li', null, s))), btn('Tutup', () => dialog.close(), { className: 'quiet' })));
   returnTo = null;
   dialog.showModal();
@@ -1456,6 +1509,7 @@ function gate(mode, begun) {
       const opened = await run(values);
       lock = opened.lock;
       absorb(opened.data);
+      purge(vault, Date.now());
       lastActive = Date.now();
       gateForm = null;
       save();
@@ -1492,6 +1546,7 @@ function shortcut() {
   go(type);
   edit(type);
 }
+tidyTrash();
 addEventListener('hashchange', shortcut);
 shortcut();
 // Bagian lain digambar sekali saat senggang, hampir tembus pandang di balik halaman, supaya kunjungan pertama ke sana tidak tersendat.

@@ -343,6 +343,10 @@ details[open]::details-content { height: auto; }
 .inside { display: grid; gap: 4px; justify-items: start; max-width: 60ch; padding-bottom: 20px; }
 .setting p { color: var(--muted); }
 .setting button { margin-top: 8px; }
+.bin { display: grid; width: 100%; }
+.bin li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; }
+.bin li > span { display: grid; min-width: 0; }
+.bin button { flex: none; margin: 0; }
 
 dialog { --pad: 24px; margin: auto; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: var(--pad); border: 0; border-radius: 16px; background: var(--sheet); color: inherit; }
 dialog::backdrop { background: rgb(16 26 77 / .5); }

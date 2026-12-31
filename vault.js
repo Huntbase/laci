@@ -176,6 +176,46 @@ export function quickDate(text, today, base = today) {
   return due >= today ? { title, due, ...(every && { repeat: month ? 'Tahunan' : 'Bulanan' }) } : none;
 }
 
+// Jam di dalam tugas: "rapat jam 3 sore", "jam 07.30", "jam setengah 8 malam". Yang meragukan dibiarkan sebagai tulisan.
+const PART = 'pagi|siang|sore|malam';
+const CLOCK = new RegExp("(?<![\\p{L}\\d'-]|\\d )(?:(?:nanti |(?<=(?:besok|bsk|lusa|" + DAY_NAME + ") ))(?<early>" + PART + ') |(?<now>' + PART + ') ini )?(?:jam|pukul|pkl\\.?) (?<half>setengah )?(?<hour>\\d{1,2})(?:[.:](?<min>[0-5]\\d))?'
+  + '(?: (?<late>' + PART + ')(?! ' + DAY_NAME + '))?(?: ini| nanti)?(?![\\p{L}\\d-]|[.:]\\d)(?! ?(?:-|–|sampai|hingga|s/d|menit|kali|orang|buah))', 'iu');
+function clock(hour, part, written) {
+  if (hour > 23) return null;
+  if (hour > 12 || !hour || !part) return !part && hour && hour < 6 && !written.startsWith('0') ? hour + 12 : hour; // "jam 3" hampir selalu sore
+  const [from, to] = { pagi: [1, 11], siang: [10, 15], sore: [14, 18], malam: [18, 23] }[part.toLowerCase()];
+  return [hour, hour + 12].find(h => h >= from && h <= to) ?? null; // "jam 2 malam" bisa berarti dua tanggal, jadi tidak ditebak
+}
+export function quickTask(text, today, base = today) {
+  const clean = text.trim().replace(/\s+/g, ' '), found = clean.match(CLOCK), plain = quickDate(text, today, base);
+  if (!found) return plain;
+  const { half, hour, min = half ? '30' : '00', early, now, late } = found.groups, said = late ?? now ?? early, n = half ? Number(hour) - 1 || 12 : Number(hour);
+  const at = (!said && clock(n, clean.match(new RegExp(`(?<!\\p{L})(?:${PART})(?!\\p{L})`, 'iu'))?.[0], hour)) || clock(n, said, hour);
+  if (at === null || (half && (found.groups.min || n > 12))) return plain;
+  const before = clean.slice(0, found.index).replace(/[\s,]+$/, ''), after = clean.slice(found.index + found[0].length).replace(/^[\s,]+/, '');
+  const rest = /(?:^|\s)(?:untuk|buat|sebelum|sampai|dari|sejak|(?:se)?tiap)$/i.test(before) ? clean : [before, after].filter(Boolean).join(' ');
+  if (!rest || quickDate(`x ${rest}`, today, base).title === 'x') return plain; // hanya berisi waktu, jadi tidak ada judulnya
+  return { ...quickDate(rest, today, base), time: `${String(at).padStart(2, '0')}:${min}` };
+}
+
+// Password bocor: hanya lima huruf pertama sidik SHA-1 yang dikirim, pencocokannya di perangkat ini.
+export async function leakCount(secret) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(secret)));
+  const print = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const r = await fetch(`https://api.pwnedpasswords.com/range/${print.slice(0, 5)}`, { headers: { 'Add-Padding': 'true' }, referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw new Error(`Layanan menjawab ${r.status}`);
+  return Number((await r.text()).split(/\r?\n/).find(l => l.startsWith(`${print.slice(5)}:`))?.split(':')[1] ?? 0); // baris pengisi berjumlah 0
+}
+
+// Item di tempat sampah tetap ikut tersinkron, lalu dihapus sungguhan setelah 30 hari.
+// Tanda hapusnya memakai waktu item itu sendiri, jadi perangkat lain yang mengembalikannya belakangan tetap menang.
+export function purge(box, now, keep = 30 * 86_400_000) {
+  const old = box.items.filter(i => i.trashed && now - i.trashed >= keep);
+  for (const i of old) box.deleted[i.id] = i.updated;
+  if (old.length) box.items = box.items.filter(i => !old.includes(i));
+  return old.length > 0;
+}
+
 // Isi kalender. Tanggal di atas 28 memakai hari terakhir di bulan yang lebih pendek, sama seperti nextDue.
 const FREQ = { Harian: 'DAILY', Mingguan: 'WEEKLY', Bulanan: 'MONTHLY', Tahunan: 'YEARLY' };
 function event({ due, repeat, anchor }, time) {

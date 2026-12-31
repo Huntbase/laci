@@ -93,7 +93,7 @@ function pageTools() {
       files.items.add(new File([text], 'backup.json')); input.files = files.files;
       await T.fill({ old }); await T.click('Gabungkan');
     },
-    stored: () => JSON.parse(localStorage['laci-open'] ?? '{"items":[]}').items,
+    stored: () => JSON.parse(localStorage['laci-open'] ?? '{"items":[]}').items.filter(i => !i.trashed), // tanpa isi tempat sampah
     // Mengisi kuota sungguhan sampai tidak ada satu huruf pun yang muat.
     full: () => { let pad = ''; for (let n = 2 ** 22; n >= 1; n = Math.floor(n / 2)) for (;;) try { localStorage.pad = pad + 'x'.repeat(n); pad += 'x'.repeat(n); } catch { break; } },
     later: ms => { const real = Date.now.bind(Date); Date.now = () => real() + ms; },
@@ -662,6 +662,77 @@ e2e('hapus lalu urungkan mengembalikan item', async t => {
   assert.equal(back, 'kunyit');
 });
 
+e2e('pesan tetap bekerja setelah isi dialog diganti selagi pesannya tampil di dalamnya', async t => {
+  const { tab, run } = await laci(t);
+  await run(async () => {
+    await T.add('Catatan', 'Tambah catatan', { title: 'Belanja', body: 'Telur' });
+    (await T.find('Belanja')).click(); await T.click('Jadikan daftar'); await T.sees('Dijadikan daftar centang.');
+    document.querySelector('.checks input').click(); await T.click('Kosongkan'); await T.sees('Semua centang dikosongkan.');
+  });
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('jam di tugas: dibaca dari ketikan, diurutkan, bisa dibatalkan, dan pilihan sendiri menang', async t => {
+  const { tab, run } = await laci(t);
+  const r = await run(async () => {
+    const add = async title => { await T.fill({ title }); await T.click('Tambah'); }, last = () => { const i = T.stored().at(-1); return [i.title, i.due, i.time ?? '']; };
+    for (const title of ['Tanpa jam', 'Rapat jam 3 sore', 'Sarapan jam 7']) await add(title);
+    await T.sees('jam 07.00');
+    const order = [...document.querySelectorAll('.row')].map(l => [l.querySelector('.title').textContent, l.querySelector('.when')?.textContent ?? '']);
+    await add('Nonton jam 8 malam'); await T.click('Bukan jam'); const undone = last();
+    await T.click('Tugas'); await T.click('Tambah tugas'); await T.fill({ title: 'besok les jam 4 sore' });
+    const shown = document.querySelector('[name=time]').value; await T.click('Simpan'); await T.closed(); const read = last();
+    await T.click('Tambah tugas'); await T.fill({ title: 'Beli jam 5 sore', time: '' }); await T.click('Simpan'); await T.closed(); const own = last();
+    await T.open('les'); await T.fill({ time: '18:30' }); await T.click('Simpan'); await T.closed();
+    return { order, undone, shown, read, own, changed: T.stored().find(i => i.title === 'les').time };
+  });
+  assert.deepEqual(r, { order: [['Sarapan', '07.00'], ['Rapat', '15.00'], ['Tanpa jam', '']], undone: ['Nonton jam 8 malam', dayFrom(0), ''],
+    shown: '16:00', read: ['les', dayFrom(1), '16:00'], own: ['Beli jam 5 sore', '', ''], changed: '18:30' });
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('tempat sampah: dikembalikan, dikosongkan, hilang setelah 30 hari, dan password terhapus tetap terenkripsi', async t => {
+  const { tab, run } = await laci(t);
+  const bin = () => run(async () => { await T.click('Pengaturan'); const s = document.querySelector('[data-k=strash]'); if (!s.parentElement.open) s.click(); return [...document.querySelectorAll('.bin .title')].map(e => e.textContent).sort(); });
+  const raw = () => run(() => JSON.parse(localStorage['laci-open']).items.length);
+  await run(async m => {
+    await T.create(m); await T.add('Password', 'Tambah password', { title: 'BankUji', secret: 'rahasia-sekali' });
+    for (const title of ['Satu', 'Dua']) await T.add('Tugas', 'Tambah tugas', { title });
+    for (const [page, title] of [['Tugas', 'Satu'], ['Tugas', 'Dua'], ['Password', 'BankUji']]) { await T.click(page); await T.open(title); await T.click('Hapus'); await T.closed(); }
+  }, MASTER);
+  assert.deepEqual(await bin(), ['BankUji', 'Dua', 'Satu']);
+  await run(async () => { await T.click('Kembalikan Satu'); await T.click('Kunci'); await T.wait(() => document.querySelector('#lock').hidden); });
+  assert.deepEqual(await run(() => T.stored().map(i => i.title)), ['Satu']);
+  await run(() => T.wait(() => !document.body.textContent.includes('BankUji') && !JSON.stringify({ ...localStorage }).includes('BankUji'), 'password terhapus tidak terlihat saat terkunci'));
+  assert.deepEqual(await bin(), ['Dua']);
+  await run(() => { window.name = String(31 * 86400000); }); await tab.open(); // 31 hari kemudian
+  assert.equal(await raw(), 1);
+  await run(m => T.unlock(m), MASTER);
+  assert.deepEqual(await bin(), []);
+  await run(async () => { await T.click('Tugas'); await T.open('Satu'); await T.click('Hapus'); await T.closed(); });
+  assert.deepEqual(await bin(), ['Satu']);
+  await run(async () => { await T.click('Kosongkan tempat sampah'); await T.sees('Tempat sampah dikosongkan.'); });
+  assert.equal(await raw(), 0);
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('cek kebocoran: hanya lima huruf sidik yang dikirim, yang bocor ditandai, dan gagal diberitahukan', async t => {
+  const { tab, run } = await laci(t);
+  assert.match(readFileSync(join(import.meta.dirname, 'index.html'), 'utf8'), /connect-src [^;]*https:\/\/api\.pwnedpasswords\.com/);
+  const r = await run(async m => {
+    await T.create(m); await T.add('Password', 'Tambah password', { title: 'Lama', secret: 'password' }); await T.add('Password', 'Tambah password', { title: 'Aman', secret: 'acak-panjang-tidak-umum' });
+    const real = fetch, sent = []; let down = true;
+    globalThis.fetch = async (url, o) => { if (!String(url).includes('pwned')) return real(url, o); sent.push(String(url) + (o.body ?? '')); if (down) throw new TypeError('mati'); return new Response('1E4C9B93F3F0682250B6CF8331B7EE68FD8:12345\r\n0018A45C4D1DEF81644B54AB7F969B88D65:0'); };
+    const go = async () => { await T.click('Password'); await T.click('Cek kebocoran'); await T.click('Periksa'); };
+    await go(); await T.sees('Layanan belum terjangkau'); down = false; sent.length = 0;
+    await T.click('Periksa'); await T.closed(); await T.sees('1 password pernah bocor');
+    return { sent: sent.sort(), marks: [...document.querySelectorAll('.row')].map(l => l.querySelector('.late')?.textContent ?? '') };
+  }, MASTER);
+  assert.ok(r.sent.length === 2 && r.sent.includes('https://api.pwnedpasswords.com/range/5BAA6') && r.sent.every(u => /range\/[0-9A-F]{5}$/.test(u)), JSON.stringify(r.sent));
+  assert.deepEqual(r.marks, ['', 'Pernah bocor, segera ganti']);
+  assert.deepEqual(tab.errors, []);
+});
+
 e2e('hapus dan urungkan pada milidetik yang sama: item tetap kembali', async t => {
   const { tab, run } = await laci(t);
   await run(async m => {
@@ -911,7 +982,8 @@ e2e('sinyal antar tab terlewat: data dan password tab lain tidak tertimpa', asyn
   await sleep(300);
   const titles = items => items.map(i => i.title).sort();
   assert.deepEqual(titles(await run(() => T.stored())), ['Tugas tab A', 'Tugas tab B']);
-  assert.deepEqual(titles((await openVault(await run(() => localStorage['laci-vault']), MASTER)).data.items), ['Akun tab A', 'Akun tab B']);
+  const kept = (await openVault(await run(() => localStorage['laci-vault']), MASTER)).data.items;
+  assert.deepEqual([titles(kept.filter(i => !i.trashed)), titles(kept.filter(i => i.trashed))], [['Akun tab A', 'Akun tab B'], ['Lama']]);
 });
 
 e2e('master password diganti tanpa terdengar tab lain: brankas baru tidak tertimpa', async t => {
@@ -991,8 +1063,11 @@ e2e('foto di catatan: tiga ketukan, dikecilkan, tetap ada, dan kembali setelah d
   await run(async title => { await T.open(title); await T.click('Hapus'); await T.closed(); }, note.title);
   await tab.open(); // foto yang lepas tidak langsung dibuang
   assert.deepEqual(await run(inPhotos), note.photos);
-  await tab.run(() => { window.name = String(8 * 86400e3); }); await tab.open(); await sleep(500);
-  assert.deepEqual(await run(inPhotos), []);
+  // Selama catatannya masih di tempat sampah, fotonya ikut disimpan.
+  const after = async days => { await run(days => { window.name = String(days * 86400e3); }, days); await tab.open(); await sleep(500); return run(inPhotos); };
+  assert.deepEqual(await after(29), note.photos);
+  await after(31); await after(32);
+  assert.deepEqual(await after(40), []);
   assert.deepEqual(tab.errors, []);
 });
 
@@ -1013,8 +1088,8 @@ e2e('foto ikut backup ke perangkat lain, dan ikut sinkron tanpa terbaca server',
   assert.equal(await b.run(shown), 400);
   assert.equal(site.photos.size, 1);
   assert.ok(!site.sent.includes('data:image'), 'foto terkirim tanpa enkripsi');
-  // Dihapus di satu perangkat: hilang juga dari server.
-  await b.run(async () => { await T.open('Struk'); await T.click('Hapus'); await T.closed(); dispatchEvent(new Event('online')); });
+  // Dihapus selamanya di satu perangkat: hilang juga dari server.
+  await b.run(async () => { await T.open('Struk'); await T.click('Hapus'); await T.closed(); await T.click('Pengaturan'); await T.click('Kosongkan tempat sampah'); dispatchEvent(new Event('online')); });
   for (const end = Date.now() + 8000; site.photos.size && Date.now() < end;) await sleep(100);
   assert.equal(site.photos.size, 0);
   assert.deepEqual([...a.errors, ...b.errors, ...c.errors], []);
@@ -1755,7 +1830,7 @@ test('14 hari di PC dan HP: tidak ada data hilang, tertukar, atau salah tanggal'
     await d.run(() => T.wait(async () => { const now = localStorage['laci-vault']; await new Promise(r => setTimeout(r, 60)); return now === localStorage['laci-vault']; }, 'tulisan selesai'));
     const [open, vault] = await d.run(() => [T.stored(), localStorage['laci-vault'] ?? null]);
     assert.ok(open.every(i => i.type !== 'password'), 'password di bagian terbuka');
-    const items = [...open, ...(vault ? (await openVault(vault, MASTER)).data.items : [])];
+    const items = [...open, ...(vault ? (await openVault(vault, MASTER)).data.items.filter(i => !i.trashed) : [])];
     assert.deepEqual(clean(items), clean(live(d)), `${d.name}, ${when}. Terakhir: ${d.log.slice(-6).join(', ')}`);
     assert.deepEqual(d.errors, []);
   };
