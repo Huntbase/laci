@@ -2,13 +2,13 @@
   <!-- Diam, kecuali dibuka dengan #gerak. -->
   <style>
   .ekor{transform-origin:168px 238px}.kepala{transform-origin:122px 158px}.mata{transform-origin:122px 92px}
-  :target .ekor{animation:ekor 1s ease-in-out infinite alternate}@keyframes ekor{from{transform:rotate(-5deg)}to{transform:rotate(9deg)}}
-  :target .kepala{animation:kepala 15s ease-in-out infinite}:target .mata{animation:mata 15s linear infinite}:target .senang{animation:senang 15s linear infinite}
-  @keyframes senang{0%,26.4%{opacity:0}26.44%,35.2%{opacity:1}35.24%,40%,100%{opacity:0}}
-  @keyframes mata{70%,72%{opacity:1;transform:none}71%{opacity:1;transform:scaleY(.1)}0%,40%,100%{transform:none}2.4%,5.6%{transform:translate(-4px,4px)}8%,13.2%{transform:translate(4px,4px)}15.6%,18.4%{transform:translate(-4px,4px)}21.6%,24.8%{transform:translate(4px,4px)}14.4%{transform:scaleY(.1)}26.4%{opacity:1;transform:none}26.44%,35.2%{opacity:0}35.24%{opacity:1;transform:none}}
-  @keyframes kepala{0%,40%,100%{transform:none}3.2%,24%{transform:rotate(5deg) translateY(3px)}28%,29.6%,31.2%,32.8%,34.4%{transform:rotate(-7deg)}28.8%,30.4%,32%,33.6%{transform:rotate(-4deg) translateY(3px)}}
+  :target .ekor{animation:ekor 1.4s ease-in-out infinite alternate}@keyframes ekor{from{transform:rotate(-5deg)}to{transform:rotate(9deg)}}
+  :target .kepala{animation:kepala 15s ease-in-out infinite}:target .mata{animation:mata 15s ease-in-out infinite}:target .senang{animation:senang 15s linear infinite}
+  @keyframes senang{0%,26.4%{opacity:0}27.4%,35.2%{opacity:1}36.2%,40%,100%{opacity:0}}
+  @keyframes mata{70%,72%{opacity:1;transform:none}71%{opacity:1;transform:scaleY(.1)}0%,40%,100%{transform:none}2.4%,5.6%{transform:translate(-4px,4px)}8%,13.2%{transform:translate(4px,4px)}15.6%,18.4%{transform:translate(-4px,4px)}21.6%,24.8%{transform:translate(4px,4px)}14.4%{transform:scaleY(.1)}26.4%{opacity:1;transform:none}27.4%,35.2%{opacity:0}36.2%{opacity:1;transform:none}}
+  @keyframes kepala{0%,40%,100%{transform:none}3.2%,24%{transform:rotate(5deg) translateY(3px)}28%,31.2%,34.4%{transform:rotate(-7deg)}29.6%,32.8%{transform:rotate(-4deg) translateY(3px)}}
   .lembar{transform-origin:122px 200px;opacity:0}
-  :target .lembar{animation:lembar 15s ease-in-out infinite}@keyframes lembar{0%,9.8%{transform:none;opacity:0}10%{transform:none;opacity:1}12.4%{transform:scaleX(0) skewY(-14deg);opacity:1}14.8%{transform:scaleX(-1);opacity:1}15%,20%,100%{transform:scaleX(-1);opacity:0}}
+  :target .lembar{animation:lembar 15s ease-in-out infinite}@keyframes lembar{0%,9.8%{transform:none;opacity:0}10%{transform:none;opacity:1;animation-timing-function:ease-in}12.4%{transform:scaleX(0) skewY(-14deg);opacity:1;animation-timing-function:ease-out}14.8%{transform:scaleX(-1);opacity:1}15%,20%,100%{transform:scaleX(-1);opacity:0}}
   .balik{opacity:0}
   :target .balik{animation:balik 15s linear infinite}@keyframes balik{0%,12.4%{opacity:0}12.42%,20%,100%{opacity:1}}
   </style>

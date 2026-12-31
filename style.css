@@ -1,6 +1,7 @@
 /* National Park, lisensi OFL (huruf-lisensi.txt). Hanya untuk judul, sampul, dan angka besar. */
 @font-face { font-family: "Laci Judul"; src: url(huruf.woff) format("woff"); font-weight: 600 900; font-display: swap; }
 :root {
+  --halus: cubic-bezier(.22, 1, .36, 1); /* mulai sigap, berhenti lembut */
   --judul: "Laci Judul", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --night: #17206b; --map: #cfdefc; --sheet: #fff; --ink: #101a4d; --muted: #4f5a80;
   --wash: #f5f7ff; --edge: #7c88b0; --cobalt: #2f45c5; --fox: #ff7a33; --late: #b0123c; --soft: #edf1fd;
@@ -40,6 +41,7 @@ h2 { font: 700 1.25rem/1.3 var(--judul); }
 
 button, input, select, textarea { font: inherit; color: inherit; }
 button, .row a { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--soft); cursor: pointer; white-space: nowrap; }
+button, .row a, .acts a, .date, [type=checkbox] { transition: background-color .2s, color .2s, box-shadow .2s, filter .2s, opacity .2s, transform .3s var(--halus); }
 /* Tombol kedua perlu tepi: warna isinya saja hampir sama dengan latar putih. */
 .row > button:not(.open, .quiet), .row a, .join > button, .setting button:not(.main) { background: var(--button); box-shadow: inset 0 0 0 1px var(--edge); }
 /* Hanya untuk mouse: di layar sentuh warna hover akan tertinggal setelah disentuh. */
@@ -68,7 +70,7 @@ select { appearance: none; padding-right: 38px; background: var(--field) url('da
   select, ::picker(select) { appearance: base-select; }
   select { align-items: center; }
   select::picker-icon { display: none; }
-  ::picker(select) { margin: 4px 0; padding: 6px; border: 1px solid var(--button); border-radius: 12px; background: var(--sheet); color: var(--ink); box-shadow: 0 10px 30px rgb(5 8 30 / .28); opacity: 0; transform: translateY(-6px); transition: opacity .16s, transform .16s, overlay .16s allow-discrete, display .16s allow-discrete; }
+  ::picker(select) { margin: 4px 0; padding: 6px; border: 1px solid var(--button); border-radius: 12px; background: var(--sheet); color: var(--ink); box-shadow: 0 10px 30px rgb(5 8 30 / .28); opacity: 0; transform: translateY(-6px); transition: opacity .22s, transform .3s var(--halus), overlay .3s allow-discrete, display .3s allow-discrete; }
   ::picker(select):popover-open { opacity: 1; transform: none; }
   @starting-style { ::picker(select):popover-open { opacity: 0; transform: translateY(-6px); } }
   option { min-height: 44px; padding: 0 12px; border-radius: 8px; font-weight: 400; }
@@ -94,7 +96,7 @@ main:has(.find) #view { margin-top: 0; }
 nav { grid-area: nav; display: flex; flex-direction: column; gap: 4px; padding: 28px 0 0 16px; position: sticky; top: 0; align-self: start; }
 nav button { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; background: none; color: var(--on-night); border-radius: 10px 0 0 10px; text-align: left; }
 nav button:active { transform: none; }
-nav button::before { content: ""; position: absolute; inset: 0; background: var(--sheet); border-radius: inherit; transform: scaleX(0); transform-origin: right; transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
+nav button::before { content: ""; position: absolute; inset: 0; background: var(--sheet); border-radius: inherit; transform: scaleX(0); transform-origin: right; transition: transform .36s var(--halus); }
 nav button[aria-current]::before { transform: none; }
 nav button > * { position: relative; }
 nav button[aria-current] { color: var(--ink); font-weight: 650; }
@@ -155,14 +157,29 @@ main > * { max-width: 760px; margin-inline: auto; }
   :root[data-panda]:not([data-still]) #view header[data-type=password]::after { background-image: url(panda-password.svg#gerak); }
 }
 /* Rubah melompat saat semua tugas hari ini selesai atau komik tamat. */
-#view header.arrive::after { animation: arrive .32s cubic-bezier(.2, .9, .3, 1.2); }
-#view header.nod::after { animation: nod .34s ease-out; }
+#view header.arrive::after { animation: arrive .55s cubic-bezier(.3, 1.35, .5, 1); }
+#view header.nod::after { animation: nod .6s ease-in-out; }
 @keyframes arrive { from { transform: scale(.9, .7); } }
 @keyframes nod { 45% { transform: translateY(-6px) rotate(-3deg); } }
-#view header.cheer::after { animation: jump .45s cubic-bezier(.3, .7, .4, 1) 2; }
-:root[data-panda] #view header.cheer::after { transform-origin: 50% 60%; animation: guling 1s cubic-bezier(.45, 0, .3, 1); }
-@keyframes guling { 15% { transform: scale(1.06, .88); } 50% { transform: translateY(-10px) rotate(180deg); } 85% { transform: rotate(360deg) scale(1.06, .9); } to { transform: rotate(360deg); } }
-@keyframes jump { 40% { transform: translateY(-14px) rotate(-5deg); } 75% { transform: scaleY(.95); } }
+#view header.cheer::after { animation: jump 1.1s; }
+:root[data-panda] #view header.cheer::after { transform-origin: 50% 60%; animation: guling 1.4s; }
+/* Ancang-ancang, melayang, mendarat, lalu duduk lagi: naik melambat, turun makin cepat. */
+@keyframes guling {
+  from { transform: translateY(0) rotate(0) scale(1); animation-timing-function: ease-in-out; }
+  18% { transform: translateY(2px) rotate(-10deg) scale(1.04, .94); animation-timing-function: cubic-bezier(.45, 0, .7, .6); }
+  48% { transform: translateY(-12px) rotate(180deg) scale(1); animation-timing-function: cubic-bezier(.3, .4, .5, 1); }
+  80% { transform: translateY(0) rotate(368deg) scale(1.03, .96); animation-timing-function: ease-in-out; }
+  to { transform: translateY(0) rotate(360deg) scale(1); }
+}
+@keyframes jump {
+  from { transform: translateY(0) rotate(0) scale(1); animation-timing-function: ease-in-out; }
+  14% { transform: translateY(0) rotate(0) scale(1.04, .93); animation-timing-function: cubic-bezier(.2, .6, .4, 1); }
+  34% { transform: translateY(-16px) rotate(-5deg) scale(1); animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
+  52% { transform: translateY(0) rotate(0) scale(1.03, .95); animation-timing-function: cubic-bezier(.2, .6, .4, 1); }
+  68% { transform: translateY(-7px) rotate(2deg) scale(1); animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
+  84% { transform: translateY(0) rotate(0) scale(1.02, .98); animation-timing-function: ease-in-out; }
+  to { transform: translateY(0) rotate(0) scale(1); }
+}
 #view section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
 .add { position: relative; display: flex; align-items: center; gap: 8px; }
 .add svg { width: 20px; height: 20px; stroke-width: 2.2; }
@@ -207,7 +224,7 @@ mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-sha
 .comic .sub b { font-size: inherit; }
 .acts { display: flex; gap: 8px; margin-top: 8px; }
 .acts > * { flex: 1; display: grid; place-items: center; min-width: 0; min-height: 44px; padding: 0; border-radius: 8px; background: var(--button); color: var(--ink); text-decoration: none; font-weight: 600; }
-.cover { position: relative; isolation: isolate; display: block; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; padding: 12px 8px 8px 14px; border-radius: inherit; background-color: var(--book); color: var(--on-book); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
+.cover { position: relative; isolation: isolate; display: block; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; padding: 12px 8px 8px 14px; border-radius: inherit; background-color: var(--book); color: var(--on-book); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); transition: transform .36s var(--halus); }
 .cover::before { content: ""; position: absolute; z-index: -1; inset: 45% 0 0; background: var(--motif); }
 .cover::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: rgb(5 8 30 / .22); }
 .cover .title { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font: 700 1.25rem/1.1 var(--judul); }
@@ -283,11 +300,11 @@ mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-sha
 @media (forced-colors: active) { [type=checkbox] { appearance: auto; } }
 summary { display: flex; align-items: center; gap: 12px; cursor: pointer; padding: 12px 0; color: var(--muted); list-style: none; }
 summary::-webkit-details-marker { display: none; }
-summary::before { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
+summary::before { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .32s var(--halus); }
 [open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 /* Isinya melebar dan menyempit. Browser yang belum mendukung langsung membukanya. */
 :root { interpolate-size: allow-keywords; }
-details::details-content { height: 0; overflow: clip; transition: height .24s cubic-bezier(.2, .8, .2, 1), content-visibility .24s allow-discrete; }
+details::details-content { height: 0; overflow: clip; transition: height .36s var(--halus), content-visibility .36s allow-discrete; }
 details[open]::details-content { height: auto; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -377,7 +394,7 @@ details[open]::details-content { height: auto; }
 .setting summary { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; min-height: 68px; padding: 10px 0; }
 .setting summary h2 { color: var(--ink); }
 .setting summary span { grid-row: 2; font-size: .875rem; }
-.setting summary::after { content: ""; grid-area: 1 / 2 / 3; width: 9px; height: 9px; margin-right: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+.setting summary::after { content: ""; grid-area: 1 / 2 / 3; width: 9px; height: 9px; margin-right: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .32s var(--halus); }
 .setting[open] summary::after { transform: rotate(-135deg); }
 .inside { display: grid; gap: 4px; justify-items: start; max-width: 60ch; padding-bottom: 20px; }
 .setting p { color: var(--muted); }
@@ -426,7 +443,7 @@ dialog, dialog::backdrop { opacity: 0; transition: opacity .18s, transform .18s 
 dialog { transform: translateY(14px) scale(.985); }
 dialog:not([open]) { pointer-events: none; }
 dialog[open], dialog[open]::backdrop { opacity: 1; }
-dialog[open] { transform: none; transition-duration: .24s; transition-timing-function: cubic-bezier(.2, .8, .2, 1); }
+dialog[open] { transform: none; transition-duration: .36s; transition-timing-function: var(--halus); }
 @starting-style { dialog[open], dialog[open]::backdrop { opacity: 0; } dialog[open] { transform: translateY(14px) scale(.985); } }
 .ask { width: min(380px, calc(100vw - 32px)); }
 .ask p { margin-bottom: 20px; }
@@ -489,7 +506,7 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
   main { padding: 16px 16px 32px; }
   main:has(.add) { padding-bottom: 104px; } /* ruang supaya tombol + tidak menutupi baris terakhir */
   .add { position: fixed; z-index: 2; right: 16px; bottom: calc(82px + env(safe-area-inset-bottom)); width: 60px; height: 60px; padding: 0; justify-content: center; border-radius: 50%; box-shadow: 0 4px 14px rgb(16 26 77 / .35); }
-  .add { transition: transform .22s cubic-bezier(.2, .8, .2, 1), opacity .22s; }
+  .add { transition: transform .36s var(--halus), opacity .24s; }
   :root[data-down] .add:not(:focus-visible) { transform: translateY(24px); opacity: 0; pointer-events: none; }
   .add svg { width: 28px; height: 28px; }
   .add span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -522,4 +539,5 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
   #toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
   body:has(.add) #toast { bottom: calc(154px + env(safe-area-inset-bottom)); }
 }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .4s; } /* ganti tema memudar */
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { transition: none !important; animation: none !important; } }

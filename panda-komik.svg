@@ -4,22 +4,22 @@
 .o circle,.o ellipse,circle.o{stroke:#e6efdc;stroke-width:2}
 .oa{stroke:#e6efdc}
 .head{transform-origin:80px 112px}
-:target .head{animation:tilt 4.8s ease-in-out infinite}
+:target .head{animation:tilt 7s linear infinite}
 .badan{transform-origin:80px 168px}
-:target .badan{animation:napas 1.6s ease-in-out infinite alternate}
+:target .badan{animation:napas 2.2s ease-in-out infinite alternate}
 .eyes{transform-origin:80px 76px}
-:target .eyes{animation:kedip 3.8s infinite}
+:target .eyes{animation:kedip 4.6s ease-in-out infinite}
 .ear.l{transform-origin:40px 40px}
 .ear.r{transform-origin:120px 40px}
-:target .ear.r{animation:kuping 3.1s infinite}
+:target .ear.r{animation:kuping 4.3s ease-in-out infinite}
 .sprout{transform-origin:80px 20px}
-:target .sprout{animation:tunas 1.3s ease-in-out infinite alternate}
+:target .sprout{animation:tunas 1.7s ease-in-out infinite alternate}
 .happy{opacity:0}
-:target .eyes{animation:kedip2 5s infinite}
-:target .happy{animation:senang 5s infinite}
+:target .eyes{animation:kedip2 6s ease-in-out infinite}
+:target .happy{animation:senang 6s ease-in-out infinite}
 .book{transform-origin:80px 150px}
-:target .book{animation:buku .35s ease-in-out infinite alternate}
-@keyframes tilt{0%,30%,100%{transform:rotate(0)}40%,58%{transform:rotate(-6deg) translateY(1px)}70%,86%{transform:rotate(6deg) translateY(1px)}}
+:target .book{animation:buku .7s ease-in-out infinite alternate}
+@keyframes tilt{0%,100%{transform:rotate(0deg) translateY(0px)}2.5%{transform:rotate(-0.27deg) translateY(-0.04px)}5%{transform:rotate(-0.41deg) translateY(-0.07px)}7.5%{transform:rotate(-0.49deg) translateY(-0.08px)}10%{transform:rotate(-0.59deg) translateY(-0.07px)}12.5%{transform:rotate(-0.8deg) translateY(-0.03px)}15%{transform:rotate(-1.18deg) translateY(0.03px)}17.5%{transform:rotate(-1.82deg) translateY(0.14px)}20%{transform:rotate(-2.62deg) translateY(0.29px)}22.5%{transform:rotate(-3.5deg) translateY(0.46px)}25%{transform:rotate(-4.38deg) translateY(0.64px)}27.5%{transform:rotate(-5.15deg) translateY(0.8px)}30%{transform:rotate(-5.73deg) translateY(0.93px)}32.5%{transform:rotate(-6.04deg) translateY(1.01px)}35%{transform:rotate(-6.17deg) translateY(1.05px)}37.5%{transform:rotate(-6.18deg) translateY(1.05px)}40%{transform:rotate(-6.04deg) translateY(1.04px)}42.5%{transform:rotate(-5.74deg) translateY(1.02px)}45%{transform:rotate(-5.25deg) translateY(1px)}47.5%{transform:rotate(-4.5deg) translateY(1px)}50%{transform:rotate(-3.29deg) translateY(1px)}52.5%{transform:rotate(-1.74deg) translateY(1px)}55%{transform:rotate(0deg) translateY(1px)}57.5%{transform:rotate(1.77deg) translateY(1px)}60%{transform:rotate(3.42deg) translateY(1px)}62.5%{transform:rotate(4.8deg) translateY(1px)}65%{transform:rotate(5.77deg) translateY(1px)}67.5%{transform:rotate(6.21deg) translateY(1px)}70%{transform:rotate(6.3deg) translateY(1.02px)}72.5%{transform:rotate(6.13deg) translateY(1.03px)}75%{transform:rotate(5.8deg) translateY(1.04px)}77.5%{transform:rotate(5.4deg) translateY(1.03px)}80%{transform:rotate(5deg) translateY(1px)}82.5%{transform:rotate(4.55deg) translateY(0.92px)}85%{transform:rotate(3.95deg) translateY(0.81px)}87.5%{transform:rotate(3.25deg) translateY(0.66px)}90%{transform:rotate(2.5deg) translateY(0.5px)}92.5%{transform:rotate(1.75deg) translateY(0.34px)}95%{transform:rotate(1.05deg) translateY(0.19px)}97.5%{transform:rotate(0.45deg) translateY(0.08px)}}
 @keyframes napas{from{transform:scale(1.015,.985)}to{transform:scale(.99,1.02)}}
 @keyframes kedip{0%,44%,50%,56%,100%{transform:none}47%,53%{transform:scaleY(.08)}}
 @keyframes kuping{0%,80%,100%{transform:none}84%,92%{transform:rotate(10deg)}88%{transform:rotate(-6deg)}}

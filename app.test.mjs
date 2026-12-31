@@ -675,6 +675,22 @@ e2e('pesan tetap bekerja setelah isi dialog diganti selagi pesannya tampil di da
   assert.deepEqual(tab.errors, []);
 });
 
+e2e('pesan tidak ikut terbuang saat dialog dikosongkan sesudah ditutup', async t => {
+  const { tab, run } = await laci(t);
+  // Terjadi saat dialog kedua ditutup sebelum dialog pertama selesai dikosongkan: pesannya masih di dalam dialog.
+  await run(async () => {
+    const dialog = document.querySelector('dialog');
+    await T.click('Tugas'); await T.click('Tambah tugas');
+    const closed = new Promise(r => dialog.addEventListener('close', r, { once: true }));
+    dialog.close(); await closed;
+    dialog.append(document.querySelector('#toast'));
+    await T.wait(() => !dialog.querySelector('form'), 'dialog kosong');
+    if (!document.querySelector('#toast')) throw new Error('tempat pesannya hilang');
+    await T.click('Hari ini'); await T.fill({ title: 'A' }); await T.click('Tambah'); await T.click('Selesai: A'); await T.sees('Urungkan');
+  });
+  assert.deepEqual(tab.errors, []);
+});
+
 e2e('jam yang lewat ditandai, dan yang terlambat bisa dipindah dari Hari ini', async t => {
   const { tab, run } = await laci(t);
   const at = async (date, time) => { await run(at => { window.name = ''; window.name = String(new Date(at) - Date.now()); }, `${date}T${time}`); await tab.open(); };
@@ -1424,7 +1440,7 @@ e2e('Hari ini: pilih hari digeser halus, dan langsung jika animasi dikurangi', a
   const { tab, run } = await laci(t);
   const pick = n => run(n => {
     document.querySelector(`[data-k=d${n}]`).click();
-    const moving = document.getAnimations().filter(a => a.effect.getTiming().duration === 320);
+    const moving = document.getAnimations().filter(a => a.effect.getTiming().duration === 440);
     return { count: moving.length, from: moving.find(a => a.effect.pseudoElement)?.effect.getKeyframes()[0].transform ?? '', on: document.querySelector('.week [aria-pressed=true]').dataset.k };
   }, n);
   const right = await pick(4), left = await pick(1);
@@ -1447,17 +1463,17 @@ e2e('pindah bagian dan perubahan daftar bergerak halus, dan langsung jika animas
     if (page) document.querySelector(`[data-page=${page}]`).click();
     return { from: document.getAnimations().filter(a => a.effect.getTiming().duration === ms).map(a => a.effect.getKeyframes()[0].transform ?? '').filter(Boolean), wide: document.documentElement.scrollWidth > innerWidth };
   }, page, ms);
-  const right = await moves('note', 280), left = await moves('today', 280);
+  const right = await moves('note', 400), left = await moves('today', 400);
   assert.ok(right.from.length && right.from.every(v => v === 'translateX(28px)') && !right.wide, JSON.stringify(right));
   assert.ok(left.from.length && left.from.every(v => v === 'translateX(-28px)') && !left.wide, JSON.stringify(left));
-  assert.equal((await moves('today', 280)).from.length, 0); // menekan bagian yang sama tidak memutar ulang
+  assert.equal((await moves('today', 400)).from.length, 0); // menekan bagian yang sama tidak memutar ulang
   // C disematkan: naik ke atas, A dan B turun.
-  await run(async () => { await T.click('Catatan'); await new Promise(r => setTimeout(r, 350)); document.querySelector('[data-k=oC]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
-  const pinned = await run(() => { [...document.querySelectorAll('dialog button')].find(b => b.textContent === 'Sematkan').click(); return document.getAnimations().filter(a => a.effect.getTiming().duration === 240).length; });
+  await run(async () => { await T.click('Catatan'); await new Promise(r => setTimeout(r, 500)); document.querySelector('[data-k=oC]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+  const pinned = await run(() => { [...document.querySelectorAll('dialog button')].find(b => b.textContent === 'Sematkan').click(); return document.getAnimations().filter(a => a.effect.target.matches('li') && a.effect.getTiming().duration === 360).length; });
   assert.equal(pinned, 3);
   await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await sleep(350);
-  assert.equal((await moves('comic', 280)).from.length, 0);
+  assert.equal((await moves('comic', 400)).from.length, 0);
   assert.deepEqual(tab.errors, []);
 });
 
@@ -1516,11 +1532,11 @@ e2e('pengingat backup: hanya di Hari ini, bisa ditutup, dan kembali setelah 14 h
 
 e2e('bintang di kepala halaman bergerak terus, dan diam jika dimatikan atau animasi dikurangi', async t => {
   const { tab, run } = await laci(t);
-  const drift = () => run(() => document.getAnimations().find(a => a.animationName === 'drift')?.currentTime ?? null);
+  const drift = () => run(() => document.getAnimations().find(a => a.animationName === 'drift' && a.effect.target.matches('.sky'))?.currentTime ?? null);
   const first = await drift();
   await sleep(300);
   await run(async () => { await T.fill({ title: 'A' }); await T.click('Tambah'); await T.click('Catatan'); });
-  const phase = await run(() => { const a = document.getAnimations().find(a => a.animationName === 'drift'); return Math.abs(a.currentTime - a.effect.getTiming().delay - performance.now()); });
+  const phase = await run(() => { const a = document.getAnimations().find(a => a.animationName === 'drift' && a.effect.target.matches('.sky')); return Math.abs(a.currentTime - a.effect.getTiming().delay - performance.now()); });
   assert.ok(first !== null && phase < 100, `${first} ${phase}`); // digambar ulang tanpa mengulang dari awal
   await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   assert.equal(await drift(), null);

@@ -73,7 +73,7 @@ function toast(text, action, run) {
   el.replaceChildren(h('span', null, text), action ? btn(action, () => { el.replaceChildren(); run(); }) : '');
   // Dialog modal menutupi elemen lain, jadi pesan ikut masuk ke dalamnya.
   (dialog.open ? dialog : document.body).append(el);
-  if (first) move(el, { opacity: 0, transform: 'translateY(16px)' }, 220);
+  if (first) move(el, { opacity: 0, transform: 'translateY(16px)' }, 360);
   toastTimer = setTimeout(() => {
     if (calm()) return el.replaceChildren();
     el.animate([{}, { opacity: 0, transform: 'translateY(16px)' }], { duration: 180, easing: 'ease-in' }).onfinish = () => el.replaceChildren();
@@ -442,7 +442,7 @@ dialog.addEventListener('cancel', e => { e.preventDefault(); closeDialog(); });
 dialog.addEventListener('close', () => {
   if (dialog.open) return;
   document.body.append($('toast'));
-  setTimeout(() => { if (!dialog.open) dialog.replaceChildren(); }, calm() ? 0 : 200); // isinya ikut memudar, baru dibuang
+  setTimeout(() => { if (!dialog.open) fillDialog(''); }, calm() ? 0 : 200); // isinya ikut memudar, baru dibuang
   if (document.activeElement === document.body) focusKey(returnTo); // tombol asalnya sudah digambar ulang
 });
 
@@ -580,7 +580,7 @@ function read(i) {
 
 // Sampul terangkat, angkanya bergulir, dan garis kemajuannya memanjang dari tempat terakhir.
 function turnPage(old, chapter) {
-  const open = view.querySelector(`.comic [data-k="${CSS.escape(`o${old.id}`)}"]`), time = { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)' };
+  const open = view.querySelector(`.comic [data-k="${CSS.escape(`o${old.id}`)}"]`), time = { duration: 420, easing: HALUS };
   if (!open || calm()) return;
   open.querySelector('.cover').animate([{}, { transform: 'translateY(-6px) rotate(-1.5deg)', offset: .4 }, {}], time);
   const number = open.querySelector('.sub b'), bar = open.querySelector('.bar i');
@@ -872,7 +872,7 @@ function finder(type, items, none, draw) {
       fill();
       focusKey(key);
       if (out.getBoundingClientRect().top < 0) view.querySelector('.find').scrollIntoView({ behavior: glide() });
-      move(out.firstElementChild, { opacity: 0, transform: `translateX(${side * 28}px)` }, 280);
+      move(out.firstElementChild, { opacity: 0, transform: `translateX(${side * 28}px)` }, 400);
     };
     out.replaceChildren(...hits.length ? [list(type, hits.slice(part * size, (part + 1) * size)), last ? pager(type, last, go) : ''] : [empty(items.length ? `Tidak ada ${FORMS[type].name} yang cocok${filter[type] ? ` di ${filter[type]}` : ''}. Coba kata lain.` : none)]);
     markFound(out, q);
@@ -892,8 +892,9 @@ function quickAdd(due) {
   } }, input, h('button', null, 'Tambah'));
 }
 
+const HALUS = 'cubic-bezier(.22, 1, .36, 1)'; // sama dengan --halus di style.css
 function move(el, from, duration, options) {
-  if (!calm()) el.animate([from, { opacity: 1, transform: 'none' }], { duration, easing: 'cubic-bezier(.2, .8, .2, 1)', ...options });
+  if (!calm()) el.animate([from, { opacity: 1, transform: 'none' }], { duration, easing: HALUS, ...options });
 }
 const places = () => new Map([...view.querySelectorAll('li > .open')].map(b => [b.dataset.k, { li: b.parentElement, at: b.parentElement.getBoundingClientRect() }]));
 const offscreen = box => box.top > innerHeight || box.bottom < 0 || !box.height;
@@ -904,8 +905,8 @@ function settle(before) {
   for (const [k, { li, at: now }] of after) {
     const old = before.get(k)?.at;
     if (offscreen(now)) continue;
-    if (!old) move(li, { opacity: 0 }, 240);
-    else if (old.top !== now.top || old.left !== now.left) move(li, { transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)` }, 240);
+    if (!old) move(li, { opacity: 0 }, 360);
+    else if (old.top !== now.top || old.left !== now.left) move(li, { transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)` }, 360);
   }
 }
 
@@ -925,10 +926,10 @@ function pickDay(n) {
   day = n;
   render();
   if (!side) return;
-  move(view.querySelector('.week [aria-pressed=true]'), { transform: `translateX(${before - x()}px)` }, 320, { pseudoElement: '::before' });
-  move(view.querySelector('h1'), { opacity: 0 }, 320);
+  move(view.querySelector('.week [aria-pressed=true]'), { transform: `translateX(${before - x()}px)` }, 440, { pseudoElement: '::before' });
+  move(view.querySelector('h1'), { opacity: 0 }, 440);
   // Hanya daftar hari itu: kolom isian dan "Lanjut baca" tidak berubah, jadi tetap diam.
-  move(view.querySelector('.join + *'), { opacity: 0, transform: `translateX(${side * 28}px)` }, 320);
+  move(view.querySelector('.join + *'), { opacity: 0, transform: `translateX(${side * 28}px)` }, 440);
 }
 
 // Bintang mengikuti jam, bukan umur elemennya: halaman yang digambar ulang tidak mengulang geraknya dari awal.
@@ -1135,7 +1136,7 @@ function show(name) {
   render();
   react('arrive');
   scrollTo(0, 0);
-  if (side) for (const el of view.querySelectorAll(':scope > :not(header, .find)')) move(el, { opacity: 0, transform: `translate${axis}(${side * 28}px)` }, 280);
+  if (side) for (const el of view.querySelectorAll(':scope > :not(header, .find)')) move(el, { opacity: 0, transform: `translate${axis}(${side * 28}px)` }, 400);
 }
 function go(name) {
   if (name !== page) history.pushState({ page: name }, '');
