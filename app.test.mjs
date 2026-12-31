@@ -25,7 +25,9 @@ const send = (method, params = {}, sessionId) => new Promise((resolve, reject) =
 before(async () => {
   assert.ok(CHROME, 'Chrome atau Edge tidak ditemukan. Isi variabel CHROME dengan lokasinya.');
   profile = mkdtempSync(join(tmpdir(), 'laci-uji-'));
-  chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Tab di belakang kadang macet di dalam Chrome saat komputer sibuk (Chrome 160, sekitar 1 dari 10), setelah kode Laci selesai. Tiga pilihan ini mencegahnya.
+  const awake = ['--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'];
+  chrome = spawn(CHROME, ['--headless=new', ...awake, '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const url = await new Promise((resolve, reject) => {
     let log = '';
     chrome.stderr.on('data', d => { log += d; const m = log.match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
@@ -672,8 +674,27 @@ e2e('pesan tetap bekerja setelah isi dialog diganti selagi pesannya tampil di da
   assert.deepEqual(tab.errors, []);
 });
 
+e2e('jam yang lewat ditandai, dan yang terlambat bisa dipindah dari Hari ini', async t => {
+  const { tab, run } = await laci(t);
+  const at = async (date, time) => { await run(at => { window.name = ''; window.name = String(new Date(at) - Date.now()); }, `${date}T${time}`); await tab.open(); };
+  const seen = () => run(() => [...document.querySelectorAll('#view section, #view > .list')].map(s => [s.querySelector('h2')?.textContent ?? '', ...[...s.querySelectorAll('.row')].map(l => `${l.querySelector('.title').textContent}: ${l.querySelector('.when')?.textContent ?? ''}`)]));
+  await at(dayFrom(0), '14:00');
+  await run(async () => { for (const title of ['Rapat jam 3 sore', 'Futsal jam 8 malam', 'Beli sabun']) { await T.fill({ title }); await T.click('Tambah'); } });
+  assert.deepEqual(await seen(), [['', 'Rapat: 15.00', 'Futsal: 20.00', 'Beli sabun: ']]);
+  await at(dayFrom(0), '16:00');
+  assert.deepEqual(await seen(), [['', 'Rapat: 15.00, lewat', 'Futsal: 20.00', 'Beli sabun: ']]);
+  await at(dayFrom(2), '09:00');
+  await run(async () => { await T.fill({ title: 'Cuci motor' }); await T.click('Tambah'); });
+  assert.deepEqual(await seen(), [['Terlambat', 'Rapat: 2 hari lalu', 'Futsal: 2 hari lalu', 'Beli sabun: 2 hari lalu'], ['Hari ini', 'Cuci motor: ']]);
+  await run(async () => { await T.click('Pindah ke hari ini'); await T.wait(() => !document.querySelector('.when.late'), 'tidak ada yang terlambat'); });
+  assert.deepEqual(await run(() => [...new Set(T.stored().map(i => i.due))]), [dayFrom(2)]);
+  await run(() => T.click('Urungkan')); assert.equal(await run(() => T.stored().filter(i => i.title === 'Rapat')[0].due), dayFrom(0));
+  assert.deepEqual(tab.errors, []);
+});
+
 e2e('jam di tugas: dibaca dari ketikan, diurutkan, bisa dibatalkan, dan pilihan sendiri menang', async t => {
   const { tab, run } = await laci(t);
+  await run(date => { window.name = String(new Date(`${date}T05:00`) - Date.now()); }, dayFrom(0)); await tab.open(); // pagi, supaya belum ada jam yang lewat
   const r = await run(async () => {
     const add = async title => { await T.fill({ title }); await T.click('Tambah'); }, last = () => { const i = T.stored().at(-1); return [i.title, i.due, i.time ?? '']; };
     for (const title of ['Tanpa jam', 'Rapat jam 3 sore', 'Sarapan jam 7']) await add(title);
@@ -915,9 +936,10 @@ e2e('backup sungguhan bisa dipindah ke perangkat lain', async t => {
 
 // ---------- beberapa tab ----------
 e2e('dua tab: perubahan saling masuk, ganti master password mengunci tab lain', async t => {
-  const { dev, run } = await laci(t), b = await dev.tab();
+  const { dev, tab, run } = await laci(t), b = await dev.tab();
   await run(async m => { await T.create(m); await T.add('Tugas', 'Tambah tugas', { title: 'Dari tab A' }); }, MASTER);
   await b.run(async m => { await T.click('Tugas'); await T.sees('Dari tab A'); await T.unlock(m); await T.add('Password', 'Tambah password', { title: 'Dari tab B', secret: 'b' }); }, MASTER);
+  await tab.cdp('Page.bringToFront'); // orang pindah ke tab itu dulu; tab di belakang tidak membuka panel
   await run(async m => {
     await T.click('Password'); await T.sees('Dari tab B');
     await T.click('Pengaturan'); await T.click('Ganti master password');
@@ -1274,7 +1296,7 @@ e2e('HP: area sentuh cukup besar, huruf seragam, daftar rapat', async t => {
     await T.click('Tugas'); scrollTo(0, 0); const end = document.querySelector('nav').getBoundingClientRect().top;
     return { late, tasks: [...document.querySelectorAll('.row')].filter(r => r.getBoundingClientRect().bottom <= end).length };
   });
-  assert.equal(late, 'Terlambat 2 hari');
+  assert.equal(late, '2 hari lalu');
   assert.ok(tasks >= 6, `hanya ${tasks} tugas terlihat`);
 });
 

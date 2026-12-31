@@ -139,7 +139,12 @@ const EVERY = '(?<every>(?:se)?tiap )?';
 const WHEN = new RegExp("(?<![\\p{L}\\d'-])(?:pada )?(?:" + [
   '(?<word>hari ini|besok lusa|besok|bsk|lusa|minggu depan)',
   '(?<count>\\d{1,3}) (?<step>hari|minggu) lagi',
-  EVERY + 'malam (?<eve>' + DAY_NAME + ')',
+  '(?:hari )?(?<this>' + DAY_NAME.replace('minggu|', '') + ') ini',
+  'hari (?<sunday>minggu) ini',
+  '(?<end>akhir bulan)(?: (?<far>depan)| ini)?|(?<far2>bulan depan)',
+  // "12/1" di ujung kalimat. Pecahan dan nilai seperti 1/2, 3/4, 8/10 bukan tanggal.
+  '(?:(?:tanggal|tgl) |(?:(?<=^)|(?=\\S+$))(?!(?:1/[234]|2/3|3/4|24/7|\\d/10|10/10)(?![\\d/])))(?<date3>\\d{1,2})/(?<month3>0?[1-9]|1[0-2])(?:/(?<year3>\\d{4}))?(?!/)',
+  EVERY + 'mal[ae]m (?<eve>' + DAY_NAME + ')',
   EVERY.replace('every', 'every2') + '(?:(?:bulan )?(?:tanggal|tgl) )(?<date>\\d{1,2})(?: (?<month>' + MONTH_NAME + ')(?: (?<year>\\d{4}))?)?',
   EVERY.replace('every', 'every3') + '(?<date2>\\d{1,2}) (?<month2>' + MONTH_NAME + ')(?: (?<year2>\\d{4}))?',
   // "2 minggu", "akhir minggu", dan "senin sampai jumat" bukan satu hari tertentu.
@@ -151,20 +156,24 @@ export function quickDate(text, today, base = today) {
   // Yang di ujung paling mungkin memang tanggalnya, lalu yang di depan, baru yang di tengah.
   const all = [...clean.matchAll(WHEN)], found = all.find(m => m.index + m[0].length === clean.length) ?? all[0];
   if (!found) return none;
-  const g = found.groups, every = g.every ?? g.every2 ?? g.every3 ?? g.every4, date = Number(g.date ?? g.date2), month = g.month ?? g.month2, year = Number(g.year ?? g.year2);
+  const g = found.groups, every = g.every ?? g.every2 ?? g.every3 ?? g.every4, date = Number(g.date ?? g.date2 ?? g.date3), month = g.month ?? g.month2 ?? (g.month3 && MONTHS[g.month3 - 1]), year = Number(g.year ?? g.year2 ?? g.year3);
   const before = clean.slice(0, found.index).replace(/[\s,]+$/, ''), after = clean.slice(found.index + found[0].length).replace(/^[\s,]+/, '');
   if (!before && !after) return none;
   // "kumpul sebelum jumat" tetap ditulis utuh, supaya judulnya tidak terpotong di kata penghubung.
-  const title = /(?:^|\s)(?:untuk|buat|sebelum|sampai|dari|sejak|di|ke)$/i.test(before) ? clean : [before, g.eve && 'malam', after].filter(Boolean).join(' ');
+  const title = (g.end && before) || /(?:^|\s)(?:untuk|buat|sebelum|sampai|dari|sejak|di|ke)$/i.test(before) ? clean : [before, g.eve && 'malam', after].filter(Boolean).join(' ');
   const [y, m, d] = today.split('-').map(Number), at = n => new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
   if (g.unit) return { title, due: base, repeat: { hari: 'Harian', bulan: 'Bulanan', tahun: 'Tahunan' }[g.unit.toLowerCase()] };
   if (g.word) return { title, due: at({ 'hari ini': 0, besok: 1, bsk: 1, lusa: 2, 'besok lusa': 2, 'minggu depan': 7 }[g.word.toLowerCase()]) };
   if (g.count) return { title, due: at(Number(g.count) * (g.step.toLowerCase() === 'hari' ? 1 : 7)) };
-  const names = g.eve ?? g.days;
+  if (g.end || g.far2) {
+    const months = m - 1 + (g.far || g.far2 ? 1 : 0), last = new Date(Date.UTC(y, months + 1, 0)).getUTCDate();
+    return { title, due: new Date(Date.UTC(y, months, g.end ? last : Math.min(d, last))).toISOString().slice(0, 10) };
+  }
+  const names = g.eve ?? g.days ?? g.this ?? g.sunday;
   if (names) {
     const now = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
     // Malam Minggu adalah malam sebelum hari Minggu.
-    const dates = [...new Set(names.toLowerCase().replaceAll("'", '').match(/[a-z]{4,}/g))].map(n => at((DAYS.indexOf(n) - (g.eve ? 1 : 0) - now + 14) % 7 || (every || g.eve ? 0 : 7))).sort();
+    const dates = [...new Set(names.toLowerCase().replaceAll("'", '').match(/[a-z]{4,}/g))].map(n => at((DAYS.indexOf(n) - (g.eve ? 1 : 0) - now + 14) % 7 || (every || g.eve || g.this || g.sunday ? 0 : 7))).sort();
     return { title, due: dates[0], ...(dates.length > 1 && { also: dates.slice(1) }), ...(every && { repeat: 'Mingguan' }) };
   }
   if (date < 1 || date > 31) return none;
@@ -177,13 +186,13 @@ export function quickDate(text, today, base = today) {
 }
 
 // Jam di dalam tugas: "rapat jam 3 sore", "jam 07.30", "jam setengah 8 malam". Yang meragukan dibiarkan sebagai tulisan.
-const PART = 'pagi|siang|sore|malam';
-const CLOCK = new RegExp("(?<![\\p{L}\\d'-]|\\d )(?:(?:nanti |(?<=(?:besok|bsk|lusa|" + DAY_NAME + ") ))(?<early>" + PART + ') |(?<now>' + PART + ') ini )?(?:jam|pukul|pkl\\.?) (?<half>setengah )?(?<hour>\\d{1,2})(?:[.:](?<min>[0-5]\\d))?'
+const PART = 'subuh|pagi|siang|sore|mal[ae]m|mlm';
+const CLOCK = new RegExp("(?<![\\p{L}\\d'-]|(?<!(?:tgl|tanggal) |[\\d/-])\\d{1,2} )(?:(?:nanti |(?<=(?:besok|bsk|lusa|" + DAY_NAME + ") ))(?<early>" + PART + ') |(?<now>' + PART + ') ini )?(?:jam|jm|pukul|pkl\\.?) (?<half>setengah )?(?<hour>\\d{1,2})(?:[.:](?<min>[0-5]\\d))?'
   + '(?: (?<late>' + PART + ')(?! ' + DAY_NAME + '))?(?: ini| nanti)?(?![\\p{L}\\d-]|[.:]\\d)(?! ?(?:-|–|sampai|hingga|s/d|menit|kali|orang|buah))', 'iu');
 function clock(hour, part, written) {
   if (hour > 23) return null;
   if (hour > 12 || !hour || !part) return !part && hour && hour < 6 && !written.startsWith('0') ? hour + 12 : hour; // "jam 3" hampir selalu sore
-  const [from, to] = { pagi: [1, 11], siang: [10, 15], sore: [14, 18], malam: [18, 23] }[part.toLowerCase()];
+  const [from, to] = { subuh: [2, 5], pagi: [1, 11], siang: [10, 15], sore: [14, 18] }[part.toLowerCase()] ?? [18, 23]; // malam, malem, mlm
   return [hour, hour + 12].find(h => h >= from && h <= to) ?? null; // "jam 2 malam" bisa berarti dua tanggal, jadi tidak ditebak
 }
 export function quickTask(text, today, base = today) {

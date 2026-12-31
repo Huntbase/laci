@@ -168,3 +168,17 @@ test('impor password: tanda kutip, baris baru, urutan kolom lain, dan file rusak
   assert.throws(() => fromCsv('name,password\nA,"terputus'), /bukan ekspor/);
   assert.throws(() => fromCsv('{"app":"laci"}'), /bukan ekspor/);
 });
+
+test('bahasa sehari-hari untuk jam dan tanggal', () => {
+  const read = text => { const r = quickTask(text, '2027-01-06', ''); return [r.title, r.due, r.time ?? ''].join('|'); }; // Rabu
+  for (const [text, want] of Object.entries({
+    'kelas online jam 7 mlm': 'kelas online||19:00', 'besok malem jam 8 futsal': 'futsal|2027-01-07|20:00', 'subuh jam 4 berangkat': 'subuh berangkat||04:00',
+    'besok jm 9 rapat': 'rapat|2027-01-07|09:00', 'tgl 20 jam 10 pagi wawancara': 'wawancara|2027-01-20|10:00', 'ujian 12 januari 2027 jam 8': 'ujian|2027-01-12|08:00',
+    'ujian 12/1': 'ujian|2027-01-12|', '15/2 pesan kue jam 11 siang': 'pesan kue|2027-02-15|11:00', 'bayar pajak 31/3/2027': 'bayar pajak|2027-03-31|', 'arisan tgl 1/2': 'arisan|2027-02-01|',
+    'jumat ini kondangan': 'kondangan|2027-01-08|', 'rabu ini kumpul esai': 'kumpul esai|2027-01-06|', 'hari minggu ini ke gereja': 'ke gereja|2027-01-10|',
+    'bulan depan ganti oli': 'ganti oli|2027-02-06|', 'akhir bulan bayar kos': 'bayar kos|2027-01-31|', 'akhir bulan depan servis ac': 'servis ac|2027-02-28|',
+    // Bukan tanggal atau jam: dibiarkan utuh.
+    ...Object.fromEntries(['beli tepung 1/2 kg', 'beli tepung 1/2', 'nilai kuis 8/10', 'toko buka 24/7', 'pasal 12/1/2020 dibaca', 'kontrol 45/1', 'minggu ini beresin lemari', 'kerja 2 jam 5 menit', 'beli 2 jam 9 malam'].map(x => [x, x + '||'])),
+  })) assert.equal(read(text), want, text);
+  assert.equal(quickTask('bulan depan gajian', '2027-01-31', '').due, '2027-02-28');
+});

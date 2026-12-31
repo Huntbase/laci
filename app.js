@@ -22,7 +22,7 @@ const dialog = $('dialog'), view = $('view'), search = $('search');
 
 let data = JSON.parse(localStorage.getItem(OPEN)) ?? emptyData();
 let vault, lock, gateForm; // vault dan lock hanya terisi saat bagian Password terbuka
-let page = history.state?.page ?? 'today', day = 0, lastActive = Date.now(), clipDue = 0, drawnOn, drawn;
+let page = history.state?.page ?? 'today', day = 0, lastActive = Date.now(), clipDue = 0, drawnOn, drawn, drawnPassed = 0;
 let queue = Promise.resolve(true), unsaved = false; // unsaved: password terbaru belum tertulis ke penyimpanan
 const filter = { comic: '', note: '' }, find = { task: '', comic: '', note: '', password: '' };
 
@@ -54,6 +54,8 @@ const today = (plus = 0) => {
   return iso(d);
 };
 const niceTime = t => t.replace(':', '.');
+const clockNow = () => new Date().toTimeString().slice(0, 5);
+const passed = i => !i.done && !!i.time && i.due === today() && i.time < clockNow();
 const niceDate = d => new Date(`${d}T00:00`).toLocaleDateString('id', { weekday: 'short', day: 'numeric', month: 'short' });
 const boxOf = type => type === 'password' ? vault : data;
 const of = type => (boxOf(type)?.items ?? []).filter(i => i.type === type && !i.trashed);
@@ -181,6 +183,8 @@ const checkClock = () => {
   if (drawnOn !== today()) { day = 0; tidyTrash(); render(); } // lewat tengah malam saat Laci tetap terbuka
 };
 setInterval(checkClock, 10_000);
+// Jam tugas baru saja lewat selagi Laci terbuka: tandanya ikut berubah, kecuali sedang mengetik.
+setInterval(() => { if (!document.hidden && !dialog.open && !document.activeElement.matches('input:not([type=checkbox]), select') && of('task').filter(passed).length > drawnPassed) render(); }, 10_000);
 for (const e of ['pointerdown', 'keydown', 'wheel']) addEventListener(e, () => { checkClock(); lastActive = Date.now(); }, { passive: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkClock(); render(); } });
 
@@ -738,8 +742,8 @@ function comicCover(i) {
 const plainDay = i => !search.value.trim() && i.due === today(page === 'today' ? day : 0);
 function when(i) {
   if (!i.due) return null;
-  const late = !i.done && i.due < today();
-  const text = plainDay(i) ? i.time && niceTime(i.time) : i.due === today() ? 'Hari ini' : page === 'today' && late ? `Terlambat ${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari` : niceDate(i.due);
+  const late = !i.done && i.due < today() || passed(i);
+  const text = plainDay(i) ? i.time && niceTime(i.time) + (passed(i) ? ', lewat' : '') : i.due === today() ? 'Hari ini' : page === 'today' && late && i.due < today() ? `${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari lalu` : niceDate(i.due);
   return text && h('span', { className: late ? 'when late' : 'when' }, text);
 }
 const rows = {
@@ -785,10 +789,14 @@ function list(type, items) {
   return h('ul', { className: { note: 'notes', comic: 'shelf' }[type] ?? 'list' }, items.map(rows[type]));
 }
 // Daftar tugas yang panjang dipotong dulu, supaya halamannya tetap cepat di HP lambat.
-const FIRST = 20, whole = new Set();
-const some = (title, type, items) => type !== 'task' || items.length <= FIRST + 5 || whole.has(title) ? list(type, items)
-  : [list(type, items.slice(0, FIRST)), btn(`Tampilkan ${items.length - FIRST} lainnya`, () => { whole.add(title); render(); focusKey(`o${items[FIRST].id}`); }, { className: 'rest' })];
+const whole = new Set();
+function some(title, type, items) {
+  const first = page === 'task' && find.task.trim() ? 8 : 20; // saat mencari, daftarnya digambar ulang di setiap huruf
+  if (type !== 'task' || items.length <= first + 5 || whole.has(title)) return list(type, items);
+  return [list(type, items.slice(0, first)), btn(`Tampilkan ${items.length - first} lainnya`, () => { whole.add(title); render(); focusKey(`o${items[first].id}`); }, { className: 'rest' })];
+}
 const group = (title, type, items, action) => items.length ? h('section', null, action ? h('div', { className: 'headline' }, h('h2', null, title), action) : h('h2', null, title), some(title, type, items)) : null;
+const lateGroup = late => group('Terlambat', 'task', late, btn('Pindah ke hari ini', () => reschedule(late, today())));
 const doneFold = done => done.length ? h('details', { open: doneOpen, ontoggle: e => { doneOpen = e.target.open; } }, h('summary', null, `Selesai (${done.length})`), some('Selesai', 'task', done)) : null;
 const empty = text => h('p', { className: 'empty' }, text);
 // Balon ucapan rubah di kepala halaman: menunjukkan langkah pertama di bagian yang masih kosong.
@@ -961,7 +969,7 @@ const pages = {
   today: { name: 'Hari ini', icon: 'today', draw() {
     const now = today(), shown = today(day), tasks = of('task').filter(t => t.due);
     const on = date => t => t.due === date || (date === now && !t.done && t.due < now); // yang terlambat ikut hari ini
-    const due = tasks.filter(on(shown)).sort(byDue), open = due.filter(t => !t.done), done = due.filter(t => t.done);
+    const due = tasks.filter(on(shown)).sort(byDue), open = due.filter(t => !t.done), done = due.filter(t => t.done), late = open.filter(t => t.due < now);
     return [
       head([new Date(`${shown}T00:00`).toLocaleDateString('id', { weekday: 'long' }), h('span', null, ', '), h('span', { className: 'tanggal' }, new Date(`${shown}T00:00`).toLocaleDateString('id', { day: 'numeric', month: 'long' }))], null, null, open.length ? taskCount(open, now, 'tugas') : done.length ? 'Semua beres' : ''),
       h('div', { className: 'week', role: 'group', 'aria-label': 'Tujuh hari ke depan' }, Array.from({ length: 7 }, (_, n) => {
@@ -972,10 +980,10 @@ const pages = {
       })),
       quickAdd(shown),
       fresh() ? say('Halo! Mau simpan apa dulu?', 'Semuanya bisa dipakai langsung, tanpa mendaftar.', start('task', 'Tulis tugas'), start('note', 'Tulis catatan'), start('comic', 'Catat komik'), btn('Simpan password', () => go('password')))
-        : open.length ? some('Hari ini', 'task', open) : empty(done.length ? (day ? 'Tugas di tanggal ini sudah beres.' : 'Beres. Tidak ada lagi tugas untuk hari ini.') : day ? 'Belum ada tugas di tanggal ini.' : 'Tidak ada tugas untuk hari ini.'),
+        : late.length ? [lateGroup(late), group('Hari ini', 'task', open.filter(t => t.due >= now))] : open.length ? some('Hari ini', 'task', open) : empty(done.length ? (day ? 'Tugas di tanggal ini sudah beres.' : 'Beres. Tidak ada lagi tugas untuk hari ini.') : day ? 'Belum ada tugas di tanggal ini.' : 'Tidak ada tugas untuk hari ini.'),
       doneFold(done),
       strip(group('Lanjut baca', 'comic', lastRead(of('comic').filter(c => c.status === 'Dibaca')).slice(0, 5))),
-    ].flat();
+    ].flat(2);
   } },
   task: { name: 'Tugas', icon: 'task', draw() {
     const now = today(), all = of('task').sort(byDue);
@@ -986,7 +994,7 @@ const pages = {
       const open = hits.filter(t => !t.done), late = open.filter(t => t.due && t.due < now), done = hits.filter(t => t.done).sort((a, b) => b.done - a.done);
       return [
         !open.length && !q && empty('Semua tugas sudah beres.'),
-        group('Terlambat', 'task', late, btn('Pindah ke hari ini', () => reschedule(late, today()))),
+        lateGroup(late),
         group('Hari ini', 'task', open.filter(t => t.due === now)),
         group('Nanti', 'task', open.filter(t => t.due > now)),
         group('Tanpa tanggal', 'task', open.filter(t => !t.due)),
@@ -1084,6 +1092,7 @@ function showBadge() {
 function render() {
   if (waiting) return;
   drawnOn = today();
+  drawnPassed = of('task').filter(passed).length;
   $('lock').hidden = !lock;
   const key = view.contains(document.activeElement) && document.activeElement.dataset.k;
   const typed = view.querySelector('[data-k=quick]')?.value, bar = view.querySelector('.slide');
