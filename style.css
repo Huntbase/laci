@@ -86,7 +86,11 @@ main:has(.find) #view { margin-top: 0; }
 ::placeholder { color: var(--hint); opacity: 1; }
 
 /* Lemari dan laci: laci aktif ditarik keluar dan menyatu dengan lembar isi. */
-#app { display: grid; grid-template: "nav main" 1fr "tools main" auto / 216px 1fr; min-height: 100dvh; background: linear-gradient(var(--night) 300px, transparent 400px), var(--langit) var(--night); } /* bintang tidak lewat di belakang tulisan */
+#app { display: grid; grid-template: "nav main" 1fr "tools main" auto / 216px 1fr; min-height: 100dvh; background: var(--night); isolation: isolate; }
+/* Langit di belakang menu bergeser empat kali lebih pelan daripada di kepala halaman, dan tidak lewat di belakang tulisan. */
+#app::before, #app::after { content: ""; position: fixed; z-index: -1; inset: 0 auto 0 0; width: 216px; }
+#app::before { left: -360px; width: 576px; background: var(--langit); animation: drift 96s linear infinite; }
+#app::after { background: linear-gradient(var(--night) 300px, transparent 400px, transparent calc(100% - 200px), var(--night) calc(100% - 130px)); }
 nav { grid-area: nav; display: flex; flex-direction: column; gap: 4px; padding: 28px 0 0 16px; position: sticky; top: 0; align-self: start; }
 nav button { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; background: none; color: var(--on-night); border-radius: 10px 0 0 10px; text-align: left; }
 nav button:active { transform: none; }
@@ -111,9 +115,10 @@ main > * { max-width: 760px; margin-inline: auto; }
 .sky::before { content: ""; position: absolute; inset: 0 0 0 -360px; background: var(--langit); animation: drift 24s var(--since) linear infinite; }
 .sky::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 86% 100%, var(--glow), transparent 42%), linear-gradient(90deg, var(--night) 45%, transparent 62%); }
 .sky i { position: absolute; top: 12%; right: -10%; width: 70px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #fff, transparent); opacity: 0; animation: meteor 24s var(--since) linear infinite; }
-:root[data-still] .sky::before, :root[data-still] .sky i { animation: none; }
+:root[data-still] .sky::before, :root[data-still] .sky i, :root[data-still] #app::before { animation: none; }
 /* Panda: daun bambu jatuh pelan di depan batang bambu. */
 :root[data-panda] .sky::before { inset: -360px 0 0 -360px; animation-name: gugur; }
+:root[data-panda] #app::before { top: -360px; animation-name: gugur; }
 :root[data-panda] .sky i { inset: 0; width: auto; height: auto; background: url(bambu.svg) right / auto 100% no-repeat; opacity: .5; animation: none; }
 :root[data-panda][data-dark] .sky i { opacity: .1; }
 @keyframes gugur { to { transform: translate(360px, 360px); } }
@@ -475,6 +480,7 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
   h1 .tanggal { display: block; white-space: nowrap; }
   h1 { font-size: min(2rem, (100vw - 182px) * .15); } /* "30 September" tidak menabrak rubah */
   #app { display: block; padding-bottom: calc(72px + env(safe-area-inset-bottom)); background: var(--sheet); min-height: 100dvh; }
+  #app::before, #app::after { content: none; }
   main { overflow-x: clip; } /* isi yang masuk dari kanan tidak melebarkan halaman */
   .tools { flex-direction: row; position: absolute; inset: 14px 8px auto auto; padding: 0; }
   .tools button { justify-content: center; width: 48px; padding: 0; color: var(--ink); }

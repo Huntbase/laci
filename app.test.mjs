@@ -1746,6 +1746,26 @@ for (const pet of ['rubah', 'panda']) e2e(`${pet} bergerak di setiap bagian, dan
   assert.deepEqual(tab.errors, []);
 });
 
+for (const pet of ['rubah', 'panda']) e2e(`latar menu bergerak pelan di PC, diam jika dimatikan, dan tidak ada di HP, gambar ${pet}`, async t => {
+  const { tab, run } = await laci(t);
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
+  await run(pet => { if (pet !== 'rubah') localStorage['laci-gambar'] = pet; }, pet);
+  await tab.open();
+  const at = () => run(() => getComputedStyle(document.querySelector('#app'), '::before').transform);
+  const moves = async () => { const a = await at(); await sleep(400); return a !== await at(); };
+  const wide = () => run(() => [document.documentElement.scrollWidth <= innerWidth, document.elementFromPoint(600, 400).closest('main') !== null]);
+  assert.ok(await moves());
+  assert.deepEqual(await wide(), [true, true]); // lapisannya tidak melebarkan halaman atau menutupi isi
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  assert.ok(!await moves());
+  await tab.cdp('Emulation.setEmulatedMedia', { features: [] });
+  await run(async () => { await T.click('Pengaturan'); document.querySelector('[data-k=still]').click(); });
+  assert.ok(!await moves());
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  assert.equal(await run(() => getComputedStyle(document.querySelector('#app'), '::before').content), 'none');
+  assert.deepEqual(tab.errors, []);
+});
+
 e2e('tema panda: dipilih di Pengaturan, tersimpan, berguling saat semua selesai, dan gambarnya ada saat offline', async t => {
   const { tab, run } = await laci(t);
   const bar = () => run(() => document.querySelector('meta[name=theme-color]').content), fox = await bar();
