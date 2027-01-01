@@ -82,6 +82,10 @@ select { appearance: none; padding-right: 38px; background: var(--field) url('da
 main:has(.find) #search { display: none; }
 main:has(.find) #view { margin-top: 0; }
 .find { position: relative; order: -1; margin-bottom: 12px; }
+/* Daftar password panjang: kolom carinya tetap di atas saat digulir. Di dalam grid, sticky hanya sebatas barisnya sendiri, jadi di sini memakai flex. */
+#view:has(> .stay) { display: flex; flex-direction: column; }
+.stay { position: sticky; z-index: 1; top: 12px; }
+.stay::before { content: ""; position: absolute; z-index: -1; inset: -12px -8px -8px; background: var(--sheet); }
 .found { display: grid; gap: inherit; grid-template-columns: minmax(0, 1fr); }
 .find svg { position: absolute; left: 12px; top: 11px; color: var(--hint); pointer-events: none; }
 .find input[type=search] { padding-left: 42px; background: var(--soft); border-color: transparent; }
@@ -549,8 +553,13 @@ input:autofill { box-shadow: inset 0 0 0 99px var(--field); -webkit-text-fill-co
   dialog { --pad: 16px; }
   .calendar { padding: 8px 4px; }
   .days { padding: 4px; gap: 2px; }
-  .list:has(.quiet:not(.more)) { gap: 16px; }
-  .row:has(.quiet:not(.more)) .open { flex-basis: calc(100% - 64px); }
+  .list:has(.mark) { gap: 16px; }
+  .row:has(.mark) .open { flex-basis: calc(100% - 108px); }
+  .row:has(.mark) > :not(.mark, .open, .more) { order: 1; } /* pilihan di samping judul, tombol lain di baris bawahnya */
+  .row .more { margin-right: 0; }
+  .headline:has(.slide) { flex-wrap: wrap; }
+  .stay::before { right: -108px; } /* juga menutup daftar di samping kolom cari */
+  .tools { z-index: 2; }
   .say::before { right: 40px; }
   .strip .shelf { margin-inline: -16px; padding-inline: 16px; scroll-padding: 16px; }
   .field .join:has(button + button) { flex-wrap: wrap; }

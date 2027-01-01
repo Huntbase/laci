@@ -25,7 +25,7 @@ let data = JSON.parse(localStorage.getItem(OPEN)) ?? emptyData();
 let vault, lock, gateForm; // vault dan lock hanya terisi saat bagian Password terbuka
 let page = history.state?.page ?? 'today', day = 0, lastActive = Date.now(), clipDue = 0, drawnOn, drawn, drawnPassed = 0;
 let queue = Promise.resolve(true), unsaved = false; // unsaved: password terbaru belum tertulis ke penyimpanan
-const filter = { comic: '', note: '' }, find = { task: '', comic: '', note: '', password: '' };
+const filter = { comic: '', note: '', password: '' }, find = { task: '', comic: '', note: '', password: '' };
 
 // ---------- alat bantu ----------
 function h(tag, props, ...kids) {
@@ -176,7 +176,7 @@ async function lockVault() {
   if (unsaved) return toast('Belum dikunci, karena password terbaru belum tersimpan.', 'Coba lagi', save);
   vault = lock = gateForm = undefined;
   leaks.clear();
-  if (dialog.querySelector('form')?.dataset.secret) dialog.close();
+  if (dialog.querySelector('[data-secret]')) dialog.close();
   $('toast').replaceChildren(); // tombol Urungkan bisa memegang password
   render();
 }
@@ -616,7 +616,9 @@ function edit(type, item, preset, draft = !!preset) {
     for (const k of ['chapter', 'total']) if (k in values) values[k] = values[k] === '' ? null : Number(values[k]);
     if ('url' in values && (values.url = safeUrl(values.url)) === null) throw new Error('Tautan tidak valid. Contoh: contoh.com/halaman');
     if (values.photos?.length) await keepPhotos(values.photos); // fotonya harus sudah aman sebelum catatannya menunjuk ke sana
-    if (!item) part = type === 'comic' && !localStorage.getItem(SORT) ? Math.floor(of(type).filter(c => (!filter.comic || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE.comic) : 0;
+    if (type === 'password') filter.password = ''; // yang baru disimpan tidak tersembunyi oleh saringan
+    // Yang urut abjad: buka halaman tempat isi barunya berada.
+    if (!item) part = type === 'password' || type === 'comic' && !localStorage.getItem(SORT) ? Math.floor(of(type).filter(c => (!filter.comic || type !== 'comic' || c.status === filter.comic) && byName(c, values) < 0).length / PER_PAGE[type]) : 0;
     put(item ?? { type }, values);
   }, {
     secret: type === 'password',
@@ -784,6 +786,7 @@ function toCalendar(task) {
   });
 }
 const MENU = {
+  password: () => [],
   note: i => [[i.pinned ? 'unpin' : 'pin', i.pinned ? 'Lepas sematan' : 'Sematkan', now => { put(now, { pinned: !i.pinned }); toast(i.pinned ? 'Sematan dilepas.' : 'Catatan disematkan di atas.'); }]],
   task: i => i.done ? [] : [['today', 'Pindah ke hari ini', 0], ['calendar', 'Pindah ke besok', 1], ['calendar', 'Pindah ke 7 hari lagi', 7]].filter(([, , n]) => today(n) !== i.due).map(([name, text, n]) => [name, text, now => reschedule([now], today(n))]).concat(i.due ? [['calendar', 'Tambah ke kalender', toCalendar]] : []),
   comic: i => STATUS.filter(s => s !== i.status).map(s => ['comic', `Tandai ${s}`, now => { put(now, { status: s }); toast(`${i.title}: ${s}.`, 'Urungkan', () => put(now)); }]),
@@ -793,7 +796,7 @@ function itemMenu(note, from = `o${note.id}`) {
   const act = run => () => { dialog.close(); run(latest(note)); };
   returnTo = from;
   const entry = (name, text, run, props) => { const b = btn('', act(run), props); b.append(icon(name), text); return b; };
-  fillDialog(h('div', { className: 'menu' }, h('h2', { id: 'dialog-title' }, note.title),
+  fillDialog(h('div', { className: 'menu', 'data-secret': note.type === 'password' ? '1' : null }, h('h2', { id: 'dialog-title' }, note.title),
     actions.map(a => entry(...a)), actions.length > 0 && h('hr'),
     entry('trash', 'Hapus', remove, { className: 'danger' }),
     btn('Batal', () => dialog.close(), { className: 'quiet' })));
@@ -872,12 +875,13 @@ function when(i) {
   const text = plainDay(i) ? i.time && niceTime(i.time) + (passed(i) ? ', lewat' : '') : i.due === today() ? 'Hari ini' : page === 'today' && late && i.due < today() ? `${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari lalu` : niceDate(i.due);
   return text && h('span', { className: late ? 'when late' : 'when' }, text);
 }
+const moreButton = i => h('button', { type: 'button', className: 'quiet more', 'aria-label': `Pilihan untuk ${i.title}`, 'data-k': `m${i.id}`, onclick: () => itemMenu(i, `m${i.id}`) }, icon('more'));
 const rows = {
   task: i => h('li', { className: i.done ? 'row done' : 'row' },
     h('label', { className: 'tick' }, h('input', { type: 'checkbox', checked: !!i.done, 'aria-label': `Selesai: ${i.title}`, 'data-k': `c${i.id}`, onchange: e => finish(i, e.target.checked, e.target.closest('li')) })),
     opener('task', i, [i.time && !plainDay(i) && `Jam ${niceTime(i.time)}`, i.repeat, i.note].filter(Boolean).join('. ')),
     when(i),
-    !i.done && h('button', { type: 'button', className: 'quiet more', 'aria-label': `Pilihan untuk ${i.title}`, 'data-k': `m${i.id}`, onclick: () => itemMenu(i, `m${i.id}`) }, icon('more'))),
+    !i.done && moreButton(i)),
   comic: i => {
     const b = opener('comic', i, i.chapter ? ['Ch. ', h('b', null, String(i.chapter)), i.total ? ` / ${i.total}` : ''] : 'Belum dibaca');
     b.querySelector('.title').replaceWith(comicCover(i));
@@ -890,7 +894,7 @@ const rows = {
     withWarning(i, opener('password', i, i.user)),
     i.user && btn('Salin user', () => copy(i.user, 'Username'), { className: 'quiet' }),
     btn('Salin password', () => copy(i.secret, 'Password', true)),
-    visit(i)),
+    visit(i), moreButton(i)),
   note: i => {
     const b = opener('note', i, i.body);
     b.classList.add('note');
@@ -963,8 +967,8 @@ function placeSlide(left) {
   const by = b.left < a.left + 48 ? b.left - a.left - 48 : Math.max(0, b.right - a.right + 48);
   if (by) bar.scrollBy({ left: by, behavior: glide() });
 }
-const PER_PAGE = { note: 6, comic: 10 };
-let part = 0; // halaman yang terbuka di Catatan atau Komik, mulai dari 0
+const PER_PAGE = { note: 6, comic: 10, password: 10 };
+let part = 0; // halaman yang terbuka di Catatan, Komik, atau Password, mulai dari 0
 // Paling banyak lima angka supaya muat di HP: 1 2 3 … 9
 function pager(type, last, go) {
   const n = part;
@@ -1143,8 +1147,12 @@ const pages = {
   password: { name: 'Password', icon: 'password', draw() {
     const all = of('password').sort(byName);
     if (!lock) return [head('Password', null, 'password', localStorage.getItem(STORE) ? 'Terkunci' : ''), gateForm ??= gate(localStorage.getItem(STORE) ? 'unlock' : 'create')];
-    const weak = all.filter(weakness).length;
-    return [head('Password', 'password', 'password', all.length ? `${all.length} akun${weak ? `, ${weak} perlu diganti` : ''}` : ''), ...all.length ? finder('password', all, '', hits => [list('password', hits)]).toSpliced(1, 0, h('div', { className: 'chips' }, btn('Cek kebocoran', checkLeaks, { 'data-k': 'leak' }))) : [say('Brankasnya siap', 'Tambah satu akun, atau pindahkan semuanya dari Chrome atau Edge sekaligus.', start('password', 'Akun pertama'), btn('Impor dari browser', importPasswords))]];
+    if (!all.length) return [head('Password', 'password', 'password'), say('Brankasnya siap', 'Tambah satu akun, atau pindahkan semuanya dari Chrome atau Edge sekaligus.', start('password', 'Akun pertama'), btn('Impor dari browser', importPasswords))];
+    const weak = all.filter(weakness);
+    const [input, out] = finder('password', filter.password ? weak : all, 'Tidak ada password yang perlu diganti.');
+    input.classList.add('stay');
+    return [head('Password', 'password', 'password', `${all.length} akun${weak.length ? `, ${weak.length} perlu diganti` : ''}`), input,
+      h('div', { className: 'headline' }, weak.length || filter.password ? chips('password', ['Perlu diganti']) : '', btn('Cek kebocoran', checkLeaks, { 'data-k': 'leak' })), out];
   } },
   note: { name: 'Catatan', icon: 'note', draw() {
     const all = of('note').sort((a, b) => !!b.pinned - !!a.pinned || recent(a, b)), used = data.labels.filter(l => all.some(n => n.label === l));

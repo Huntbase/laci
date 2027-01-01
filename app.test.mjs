@@ -442,6 +442,28 @@ e2e('Password: dilihat saat mengetik, dicari di tempat, yang kembar dan pendek d
   assert.deepEqual(tab.errors, []);
 });
 
+e2e('Password: 10 per halaman, yang perlu diganti disaring, dihapus lewat menu, dan menunya tertutup saat terkunci', async t => {
+  const { tab, run } = await laci(t);
+  const r = await run(async m => {
+    await T.create(m);
+    for (let n = 11; n < 23; n++) await T.add('Password', 'Tambah password', { title: `Akun ${n}`, user: 'saya', secret: n < 13 ? 'pendek' + n : `cukup-panjang-nomor-${n}` });
+    const titles = () => [...document.querySelectorAll('#view .title')].map(e => e.textContent), type = text => { const find = document.querySelector('[data-k=find]'); find.value = text; find.dispatchEvent(new Event('input', { bubbles: true })); };
+    const out = { landed: titles() };
+    await T.click('Halaman 1'); out.first = titles().length;
+    await T.click('Perlu diganti'); out.weak = titles();
+    type('12'); out.both = titles(); type('');
+    await T.click('Pilihan untuk Akun 11'); out.menu = [...document.querySelectorAll('dialog button')].map(b => b.textContent);
+    await T.click('Hapus'); await T.sees('"Akun 11" dihapus.'); out.left = titles();
+    await T.click('Urungkan'); await T.wait(() => titles().length === 2); out.back = titles();
+    await T.add('Password', 'Tambah password', { title: 'Akun 10', secret: 'cukup-panjang-nomor-10' }); out.added = titles()[0];
+    scrollTo(0, 400); out.find = document.querySelector('.find').getBoundingClientRect().top; scrollTo(0, 0);
+    await T.click('Pilihan untuk Akun 10'); document.querySelector('#lock').click(); await T.wait(() => document.querySelector('#lock').hidden);
+    return { ...out, open: document.querySelector('dialog').open, seen: !await T.wait(() => !document.body.innerText.includes('Akun 1')) };
+  }, MASTER);
+  assert.deepEqual(r, { landed: ['Akun 21', 'Akun 22'], first: 10, weak: ['Akun 11', 'Akun 12'], both: ['Akun 12'], menu: ['Hapus', 'Batal'], left: ['Akun 12'], back: ['Akun 11', 'Akun 12'], added: 'Akun 10', find: 12, open: false, seen: false });
+  assert.deepEqual(tab.errors, []);
+});
+
 e2e('pintasan ikon membuka formulirnya sekali, juga saat Laci sudah terbuka', async t => {
   const { tab, run, site } = await laci(t);
   await run(() => { location.hash = '#tambah-note'; });
