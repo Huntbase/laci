@@ -5,6 +5,10 @@ mendaftar, tetap jalan tanpa internet, dan bisa dipasang di layar utama HP.
 
 **Demo live:** https://laci-green.vercel.app
 
+[![Animasi Laci: menulis tugas, mencatat chapter komik, mencentang daftar belanja, membuka brankas password, lalu melihat tugas yang sama di HP](docs/pratinjau.webp)](https://laci-green.vercel.app)
+
+*Rekaman aplikasi sungguhan dengan data contoh.*
+
 > **In English:** an offline-first personal organizer (PWA) for tasks, notes, comic reading progress, and passwords. Plain
 > HTML/CSS/JS with no framework, no dependencies, and no build step. Passwords are encrypted on the device with AES-256-GCM
 > and a PBKDF2 key (600,000 iterations). Optional sync through Supabase stores only encrypted content. Tested with Node's
@@ -88,7 +92,7 @@ selesai dalam sekitar 2 menit.
 
 | Uji | Isi |
 |---|---|
-| `app.test.mjs` (93 tes) | Alur pengguna di Chrome sungguhan dengan profil sementara, termasuk pemakaian offline dan simulasi 14 hari di dua perangkat |
+| `app.test.mjs` (94 tes) | Alur pengguna di Chrome sungguhan dengan profil sementara, termasuk pemakaian offline dan simulasi 14 hari di dua perangkat |
 | `vault.test.mjs` (15 tes) | Enkripsi, penggabungan data, tanggal dan jam, tugas berulang, serta impor password |
 | `baca.test.mjs` (8 tes) | Edge Function: login, jatah harian, dan penolakan alamat di dalam jaringan server |
 
