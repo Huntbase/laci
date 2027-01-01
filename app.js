@@ -203,15 +203,37 @@ async function copy(text, what, secret) {
 }
 
 // ---------- formulir ----------
+// Pesan kolom kosong atau salah: di bawah kolomnya, menggantikan gelembung bawaan browser yang memakai bahasa browser.
+const wrong = ({ validity: v, type, labels, ariaLabel, minLength, min }) => type === 'file' ? 'Pilih filenya dulu.'
+  : v.valueMissing ? `${ariaLabel || labels[0]?.textContent || 'Kolom ini'} belum diisi.`
+  : v.badInput ? 'Tulis dengan angka saja.' : v.typeMismatch ? 'Email belum lengkap. Contoh: nama@contoh.com'
+  : v.tooShort ? `Minimal ${minLength} karakter.` : v.rangeUnderflow ? `Paling kecil ${min}.` : 'Isian ini belum benar.';
+document.addEventListener('invalid', e => {
+  e.preventDefault();
+  const input = e.target, field = input.closest('.field'), first = input === input.form.querySelector('input:invalid, select:invalid, textarea:invalid');
+  if (first) setTimeout(() => input.focus()); // setelah bagian yang terlipat terbuka
+  const old = field.querySelector(':scope > .error');
+  if (old) { old.textContent = wrong(input); return; }
+  const note = h('p', { className: 'error', role: 'alert', id: `salah-${input.name}` }, wrong(input)), hint = input.getAttribute('aria-describedby');
+  input.setAttribute('aria-invalid', 'true');
+  input.setAttribute('aria-describedby', [hint, note.id].filter(Boolean).join(' '));
+  field.append(note);
+  move(note, { opacity: 0, transform: 'translateY(-4px)' }, 200);
+  field.addEventListener('input', () => {
+    note.remove();
+    input.removeAttribute('aria-invalid');
+    if (hint) input.setAttribute('aria-describedby', hint); else input.removeAttribute('aria-describedby');
+  }, { once: true });
+}, true);
 const FORMS = {
   task: { name: 'tugas', fields: [['title', 'Tugas', { required: true }], ['due', 'Tanggal', { type: 'date' }], ['time', 'Jam', { type: 'time' }], ['repeat', 'Ulangi', { options: [ONCE, ...REPEATS], more: true }], ['note', 'Keterangan', { area: 3, more: true }]] },
   comic: { name: 'komik', fields: [
+    ['url', 'Tautan baca', { inputMode: 'url', placeholder: 'Tempel tautannya' }],
     ['title', 'Judul', { required: true }],
     ['chapter', 'Chapter terakhir dibaca', { type: 'number', min: 0, step: 'any', inputMode: 'decimal' }],
     ['cover', 'Gambar sampul', { cover: true }],
     ['status', 'Status', { options: STATUS, more: true }],
-    ['total', 'Jumlah chapter, jika sudah tamat', { type: 'number', min: 1, step: 'any', inputMode: 'decimal', more: true }],
-    ['url', 'Tautan baca', { inputMode: 'url', more: true }]] },
+    ['total', 'Jumlah chapter, jika sudah tamat', { type: 'number', min: 1, step: 'any', inputMode: 'decimal', more: true }]] },
   password: { name: 'password', fields: [
     ['title', 'Nama layanan', { required: true }],
     ['user', 'Email atau username', { autocapitalize: 'none', spellcheck: false }],
@@ -339,11 +361,71 @@ function coverField(id, name, label, value) {
     try { set(await shrink(file.files[0])); } catch { hint.textContent = 'Gambar tidak bisa dibuka. Pakai file JPG atau PNG.'; }
     file.value = '';
   } });
-  const set = v => { input.value = v; if (input.form) input.form.dirty = true; hint.textContent = ''; show(); };
+  const set = input.set = v => { input.value = v; if (input.form) input.form.dirty = true; hint.textContent = ''; show(); };
   const show = () => { box.replaceChildren(safeCover(input.value) ? h('img', { src: input.value, alt: '' }) : ''); clear.hidden = !input.value; };
   show();
   return h('div', { className: 'field' }, h('span', { className: 'name' }, label),
     h('div', { className: 'pick' }, box, h('label', { className: 'upload' }, 'Pilih gambar', file), clear), hint, input);
+}
+// Judul dan sampul komik diisi dari tautan yang ditempel atau dari foto. Yang diketik sendiri tidak pernah ditimpa.
+function autofill(form, item, shared) {
+  const { url, title, chapter, cover } = form.elements, hint = h('p', { className: 'hint', role: 'status' });
+  const start = item ? {} : { title: title.value, chapter: chapter.value }, own = { cover: '', ...start }; // isian otomatis boleh diganti, dan dikosongkan lagi jika tautan berikutnya tidak punya
+  let turn = 0, last = url.value, before = last;
+  const free = (input, key) => !input.value.trim() || input.value === own[key];
+  const setTitle = name => { if (!free(title, 'title')) return; title.value = own.title = name || start.title || ''; title.dispatchEvent(new Event('input', { bubbles: true })); return name && 'judul'; };
+  const setCover = src => { if (!free(cover, 'cover')) return; cover.set(own.cover = src || ''); return src && 'sampul'; };
+  async function fill(words, job) {
+    const mine = ++turn, late = () => mine !== turn || !form.isConnected;
+    hint.textContent = words;
+    try {
+      const said = await job(late, async what => {
+        if (!link) throw new Error('Hubungkan sinkron di Pengaturan dulu, supaya judulnya bisa terisi sendiri.');
+        // Bergantian dengan sinkron, supaya sesi login tidak diperbarui dua kali bersamaan.
+        const token = await navigator.locks.request(LINK, () => { link = JSON.parse(localStorage.getItem(LINK)); if (!link) throw new Error('Sinkron sudah diputuskan.'); return access(); });
+        return server.describe(token, what);
+      });
+      if (!late()) hint.textContent = said;
+    } catch (e) {
+      if (!late()) hint.textContent = e.status === 422 ? 'Halaman itu tidak bisa dibaca. Isi sendiri saja.' : e.status === 429 ? 'Pembaca foto sedang penuh. Ketik judulnya dulu.'
+        : e.status || e instanceof TypeError || e.name === 'TimeoutError' ? 'Server belum terjangkau. Isi sendiri dulu.' : e.message;
+    }
+  }
+  const fromLink = () => {
+    const address = safeUrl(url.value);
+    if (!address || address === last) return;
+    last = address;
+    fill('Mencari judul dan sampulnya…', async (late, ask) => {
+      const got = await ask({ url: address }), page = fromShare({ title: got.title });
+      const src = got.image && await shrink(new Blob([Uint8Array.from(atob(got.image), c => c.charCodeAt(0))])).catch(() => '');
+      if (late()) return;
+      const done = [setTitle(page.title), setCover(src)].filter(Boolean).join(' dan ');
+      if (free(chapter, 'chapter')) chapter.value = own.chapter = String(page.chapter ?? start.chapter ?? '');
+      return done ? `${done[0].toUpperCase()}${done.slice(1)} terisi. Periksa dulu.` : page.title || src ? 'Isian yang sudah ada tidak diubah.' : 'Judul dan sampulnya tidak ditemukan. Isi sendiri saja.';
+    });
+  };
+  // Tempelan langsung dicari. Alamat yang diketik huruf demi huruf menunggu sampai kolomnya ditinggalkan.
+  url.addEventListener('input', e => { if (!/^(insert(Composition)?Text|delete)/.test(e.inputType) || url.value.length - before.length > 8) fromLink(); before = url.value; });
+  url.addEventListener('change', fromLink);
+  if (item) url.after(hint);
+  else {
+    const file = h('input', { type: 'file', accept: 'image/*', onchange: () => {
+      const [photo] = file.files;
+      file.value = '';
+      if (photo) fill('Membaca judulnya…', async (late, ask) => {
+        let big;
+        try { setCover(await shrink(photo)); big = await shrink(photo, 1024); } catch { throw new Error('Foto tidak bisa dibuka. Pakai file JPG atau PNG.'); }
+        const got = await ask({ image: big.slice(big.indexOf(',') + 1) });
+        if (late()) return;
+        return setTitle(got.title) ? 'Judul terisi. Periksa dulu.' : got.title ? 'Isian yang sudah ada tidak diubah.' : 'Judulnya tidak terbaca. Ketik sendiri.';
+      });
+    } });
+    const row = h('div', { className: 'join' });
+    url.replaceWith(row);
+    row.append(url, h('label', { className: 'upload' }, icon('photo'), 'Isi dari foto', file));
+    row.after(hint);
+  }
+  if (shared && link) { last = ''; fromLink(); } // tanpa sinkron, halaman yang dibagikan cukup tersimpan di perangkat ini
 }
 const MAX_PHOTOS = 6;
 // Foto baru tetap di memori sampai catatannya disimpan. Yang masuk ke catatan hanya nomornya.
@@ -377,6 +459,42 @@ function photoField(id, name, label, value) {
   return h('div', { className: 'field' }, album, hint, input);
 }
 const photoTitle = () => `Foto ${new Date().toLocaleDateString('id', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+// Jam sendiri, karena pemilih jam bawaan browser tidak bisa diberi gaya. Menit di luar kelipatan 5 tetap terbaca dari ketikan.
+function timeField({ id, name, required }, label, value) {
+  const face = h('span'), clock = h('div', { className: 'calendar clock', role: 'group', 'aria-label': 'Pilihan jam', hidden: true });
+  const toggle = h('button', { type: 'button', id, className: 'date', 'aria-expanded': 'false', onclick: () => show(clock.hidden) }, face, icon('clock'));
+  const input = h('input', { type: 'hidden', name, value, oninput: () => { input.dataset.picked = '1'; sync(); } });
+  const two = n => String(n).padStart(2, '0');
+  const set = v => { input.value = v; input.dispatchEvent(new Event('input', { bubbles: true })); };
+  const pick = (count, step, text, at, choose) => {
+    const all = Array.from({ length: count }, (_, i) => h('button', { type: 'button', value: two(i * step), 'aria-label': `${text} ${i * step}`, onclick: () => choose(two(i * step)) }, two(i * step)));
+    const row = h('div', { className: 'days', role: 'group', 'aria-label': text, onkeydown: e => {
+      const go = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 }[e.key], to = go && all[all.indexOf(document.activeElement) + go];
+      if (go) e.preventDefault();
+      if (to) { for (const b of all) b.tabIndex = b === to ? 0 : -1; to.focus(); }
+    } }, all);
+    return { row, mark: () => { const on = all.find(b => b.value === input.value.slice(at, at + 2)); for (const b of all) { b.setAttribute('aria-pressed', String(b === on)); b.tabIndex = b === (on ?? all[0]) ? 0 : -1; } } };
+  };
+  const hours = pick(24, 1, 'Jam', 0, v => set(`${v}:${input.value.slice(3) || '00'}`));
+  const minutes = pick(12, 5, 'Menit', 3, v => { set(`${input.value.slice(0, 2) || clockNow().slice(0, 2)}:${v}`); show(false); });
+  const sync = () => {
+    face.textContent = input.value ? niceTime(input.value) : 'Pilih jam';
+    toggle.setAttribute('aria-label', `${label}: ${face.textContent}`);
+    hours.mark(); minutes.mark();
+  };
+  const show = open => {
+    const hadFocus = clock.contains(document.activeElement);
+    clock.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) { hours.row.querySelector('[tabindex="0"]').focus({ preventScroll: true }); clock.scrollIntoView({ block: 'nearest', behavior: glide() }); }
+    else if (hadFocus) toggle.focus();
+  };
+  clock.append(h('strong', null, 'Jam'), hours.row, h('strong', null, 'Menit'), minutes.row, required ? '' : btn('Tanpa jam', () => { set(''); show(false); }, { className: 'quiet' }));
+  clock.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); show(false); } });
+  input.guess = v => { if (!input.dataset.picked) { input.value = v; sync(); } };
+  sync();
+  return h('div', { className: 'field' }, h('label', { htmlFor: id }, label), toggle, clock, input);
+}
 const safeCover = v => /^data:image\/jpeg;base64,/.test(v ?? '') && v;
 function field([name, label, opt], value = '') {
   const id = `f-${name}`, { area, options, secret, labels, check, cover, photos, more, ...rest } = opt;
@@ -389,6 +507,7 @@ function field([name, label, opt], value = '') {
     h('select', base, options.map(o => h('option', { selected: o === value }, o))));
   if (labels) return labelField(base, label, value);
   if (rest.type === 'date') return dateField(base, label, value);
+  if (rest.type === 'time') return timeField(base, label, value);
   const input = h('input', { ...base, ...(secret && { type: 'password', autocomplete: 'new-password' }), value });
   const [show, reveal] = secret ? peek(input) : [];
   return h('div', { className: 'field' }, h('label', { htmlFor: id }, label),
@@ -508,10 +627,10 @@ function edit(type, item, preset, draft = !!preset) {
   if (type === 'task' && !item) {
     const { title, due, time } = form.elements;
     title.placeholder = 'Misalnya: besok ulangan mtk';
-    time.oninput = () => { time.dataset.picked = '1'; };
-    title.oninput = () => { const r = quickTask(title.value, today(), ''); if (!time.dataset.picked) time.value = r.time ?? ''; due.guess(r.due, r.due || r.repeat || r.time ? spoken(r.due || today(), r.repeat, r.also) : ''); };
+    title.oninput = () => { const r = quickTask(title.value, today(), ''); time.guess(r.time ?? ''); due.guess(r.due, r.due || r.repeat || r.time ? spoken(r.due || today(), r.repeat, r.also) : ''); };
     title.oninput();
   }
+  if (type === 'comic') autofill(form, item, preset?.url);
   if (draft) form.dirty = true;
 }
 // Halaman yang dibagikan dari browser. Komik yang sudah ada diperbarui, bukan digandakan.
@@ -886,7 +1005,7 @@ function quickAdd(due) {
   return h('form', { className: 'join', onsubmit: e => {
     e.preventDefault();
     const title = input.value.trim();
-    if (!title) return;
+    if (!title) return input.focus();
     input.value = '';
     addTasks(title, due);
   } }, input, h('button', null, 'Tambah'));
@@ -1044,6 +1163,7 @@ const pages = {
         btn('Simpan backup', backup, { className: 'main' }), btn('Gabungkan backup', importBackup)),
       server.available && panel('sync', 'Sinkron', link ? syncNote ? h('b', { className: 'error', role: 'status' }, syncNote) : link.at ? `Terakhir ${new Date(link.at).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Terhubung' : 'Belum terhubung',
         h('p', null, link ? `Terhubung sebagai ${link.email}.` : 'HP dan PC memakai data yang sama. Semua isinya dienkripsi di perangkat ini dulu, jadi server tidak bisa membacanya.'),
+        h('p', null, 'Hanya pengisian komik otomatis yang tidak dienkripsi: tautannya dibuka server, dan fotonya dibaca Google.'),
         link && photoNote && h('p', { className: 'error' }, photoNote),
         btn(link ? 'Hubungkan lagi' : 'Hubungkan', connect, { className: link ? '' : 'main' }), link && btn('Putuskan', disconnect)),
       'showSaveFilePicker' in window && panel('auto', 'Backup otomatis', autoFile ? autoIssue ? h('b', { className: 'error' }, 'Perlu diizinkan lagi') : `Aktif, ke ${autoFile.name}` : 'Mati',
@@ -1065,7 +1185,7 @@ const pages = {
         h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
           onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); render(); } }), 'Gambar dan latar bergerak'),
         h('p', null, `Gerakan ${petName().toLowerCase()} berbeda di setiap bagian. ${petName()} ${petName() === 'Panda' ? 'berguling' : 'melompat'} saat semua tugas hari ini selesai.`),
-        h('div', { className: 'pick' }, h('h3', null, 'Warna'), h('div', { className: 'icons', role: 'group', 'aria-label': 'Warna' }, THEMES.map(([value, text, sign]) => btn(icon(sign), () => setLook(THEME, value), { 'aria-label': text, title: text, 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` })))))),
+        h('div', { className: 'choice' }, h('h3', null, 'Warna'), h('div', { className: 'icons', role: 'group', 'aria-label': 'Warna' }, THEMES.map(([value, text, sign]) => btn(icon(sign), () => setLook(THEME, value), { 'aria-label': text, title: text, 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` })))))),
   ] },
 };
 const THEMES = [['', 'Ikut perangkat', 'device'], ['terang', 'Terang', 'today'], ['gelap', 'Gelap', 'moon']];
@@ -1303,7 +1423,10 @@ const secretField = (name, label, props) => {
   const input = h('input', { id: `f-${name}`, name, type: 'password', required: true, autocomplete: 'current-password', ...props });
   return h('div', { className: 'field' }, h('label', { htmlFor: input.id }, label), h('div', { className: 'join' }, input, peek(input)[0]));
 };
-const fileField = (label = 'File backup', accept = '.json,application/json') => h('div', { className: 'field' }, h('label', { htmlFor: 'f-file' }, label), h('input', { id: 'f-file', name: 'file', type: 'file', required: true, accept }));
+const fileField = (label = 'File backup', accept = '.json,application/json') => {
+  const face = h('span', null, 'Pilih file'), input = h('input', { id: 'f-file', name: 'file', type: 'file', required: true, accept, onchange: () => { face.textContent = input.files[0]?.name ?? 'Pilih file'; } });
+  return h('div', { className: 'field' }, h('span', { className: 'name' }, label), h('label', { className: 'upload' }, face, input));
+};
 const newFields = () => [
   secretField('fresh', 'Master password baru', { autocomplete: 'new-password', minLength: 12, 'aria-describedby': 'hint' }),
   h('p', { className: 'hint', id: 'hint' }, 'Minimal 12 karakter. Beberapa kata acak lebih mudah diingat dan sulit ditebak.'),

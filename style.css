@@ -399,9 +399,9 @@ details[open]::details-content { height: auto; }
 .inside { display: grid; gap: 4px; justify-items: start; padding-bottom: 20px; }
 .setting p { color: var(--muted); }
 .inside h3 { font-size: 1rem; font-weight: 650; }
-.inside > :not(.pick) { max-width: 60ch; }
+.inside > :not(.choice) { max-width: 60ch; }
 /* Judul di kiri, pilihan bergambar di kanan. */
-.pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-top: 16px; }
+.choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-top: 16px; }
 .icons { display: flex; padding: 3px; border-radius: 11px; background: var(--soft); }
 .setting .icons button { display: grid; place-items: center; width: 48px; margin: 0; padding: 0; background: none; box-shadow: none; color: var(--muted); }
 .setting .icons button[aria-pressed=true] { background: var(--button); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
@@ -470,6 +470,9 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
 .month { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .month button { width: 44px; padding: 0; font-size: 1.5rem; line-height: 1; background: none; }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; padding: 8px; border-radius: 8px; background: var(--sheet); text-align: center; font-variant-numeric: tabular-nums; }
+.clock { display: grid; gap: 8px; justify-items: start; }
+.clock .days { grid-template-columns: repeat(6, 1fr); width: 100%; }
+.upload span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .days span { font-size: .875rem; color: var(--muted); padding: 4px 0; }
 .days button { position: relative; min-width: 0; padding: 0; background: none; }
 .days span:first-child, .days button[aria-label^=Minggu] { color: var(--late); }
@@ -477,8 +480,17 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
 .days button[aria-pressed=true] { background: var(--cobalt); color: var(--sheet); font-weight: 650; }
 .days .busy::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; }
 .hint { color: var(--muted); font-size: .875rem; margin-top: -8px; }
+.join + .hint, #f-url + .hint { min-height: 1.5em; margin: 0 0 -10px; } /* tempatnya tetap, jadi formulir tidak bergeser saat pesannya muncul */
 .error { color: var(--late); font-weight: 600; }
 .error:empty { display: none; }
+.field > .error { font-size: .875rem; }
+[aria-invalid=true]:not(.note-form [name=title]) { border-color: var(--late); }
+.upload:has([aria-invalid=true]) { box-shadow: inset 0 0 0 1px var(--late); }
+/* Panah angka, tanda hapus di kolom cari, dan warna isian otomatis bawaan browser. */
+input[type=number] { appearance: textfield; }
+input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+input::-webkit-search-cancel-button { appearance: none; width: 20px; height: 20px; cursor: pointer; background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%237c88b0" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>') center / contain no-repeat; }
+input:autofill { box-shadow: inset 0 0 0 99px var(--field); -webkit-text-fill-color: var(--ink); }
 /* Simpan selalu terlihat di formulir panjang. */
 .actions { display: flex; flex-wrap: wrap; gap: 8px; position: sticky; z-index: 1; bottom: calc(-1 * var(--pad)); margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad)); padding: 12px var(--pad) var(--pad); background: var(--sheet); }
 .end { margin-left: auto; }

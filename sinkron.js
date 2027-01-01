@@ -1,11 +1,11 @@
-// Bicara dengan Supabase. Isi yang lewat sini selalu sudah terenkripsi.
+// Bicara dengan Supabase. Isi yang lewat sini sudah terenkripsi, kecuali tautan dan foto di describe().
 // Kedua nilai ini memang boleh terlihat umum: yang menjaga data adalah login dan aturan di supabase/laci.sql.
 const URL_ = 'https://zhdsqboauisqwmptmtsz.supabase.co', KEY = 'sb_publishable_D2VXwLZ_HrvAh2P1vtczkw_63Ld4N9g';
 export const available = !!URL_;
 
-async function call(path, { token, ...options }, body) {
+async function call(path, { token, wait = 15_000, ...options }, body) {
   const r = await fetch(`${URL_}${path}`, {
-    ...options, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(15_000),
+    ...options, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(wait),
     headers: { apikey: KEY, 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }), ...options.headers },
   });
   if (!r.ok) throw Object.assign(new Error(`Server menolak permintaan (${r.status}).`), { status: r.status });
@@ -34,5 +34,7 @@ export async function photoIds(token) {
 export const photo = async (token, id) => (await call(`${PHOTO}?select=box&id=eq.${encodeURIComponent(id)}`, { token }))[0]?.box;
 export const addPhoto = (token, id, box) => call(PHOTO, { method: 'POST', token, headers: { prefer: 'return=minimal,resolution=ignore-duplicates' } }, { id, box });
 export const dropPhotos = (token, ids) => call(`${PHOTO}?id=in.(${ids.map(encodeURIComponent).join()})`, { method: 'DELETE', token });
+// Mengisi formulir komik dari { url } atau { image }. Hanya ini yang dikirim tanpa enkripsi (supabase/functions/baca-judul).
+export const describe = (token, what) => call('/functions/v1/baca-judul', { method: 'POST', token, wait: 30_000 }, what);
 // Hanya berhasil jika tidak ada perangkat lain yang lebih dulu menulis.
 export const update = async (token, version, values) => (await call(`${ROW}?version=eq.${version}&select=version`, { method: 'PATCH', token, headers: { prefer: 'return=representation' } }, { ...values, version: version + 1 })).length === 1;
