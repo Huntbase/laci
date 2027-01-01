@@ -362,14 +362,14 @@ function coverField(id, name, label, value) {
     file.value = '';
   } });
   const set = input.set = v => { input.value = v; if (input.form) input.form.dirty = true; hint.textContent = ''; show(); };
-  const show = () => { box.replaceChildren(safeCover(input.value) ? h('img', { src: input.value, alt: '' }) : ''); clear.hidden = !input.value; };
+  const show = () => { box.replaceChildren(safeCover(input.value) ? h('img', { src: input.value, alt: '' }) : icon('photo')); clear.hidden = !input.value; };
   show();
   return h('div', { className: 'field' }, h('span', { className: 'name' }, label),
     h('div', { className: 'pick' }, box, h('label', { className: 'upload' }, 'Pilih gambar', file), clear), hint, input);
 }
 // Judul dan sampul komik diisi dari tautan yang ditempel atau dari foto. Yang diketik sendiri tidak pernah ditimpa.
 function autofill(form, item, shared) {
-  const { url, title, chapter, cover } = form.elements, hint = h('p', { className: 'hint', role: 'status' });
+  const { url, title, chapter, cover } = form.elements, hint = h('p', { className: 'hint', role: 'status' }, link ? 'Tempel tautan chapternya, sisanya terisi sendiri.' : 'Hubungkan sinkron supaya terisi sendiri.');
   const start = item ? {} : { title: title.value, chapter: chapter.value }, own = { cover: '', ...start }; // isian otomatis boleh diganti, dan dikosongkan lagi jika tautan berikutnya tidak punya
   let turn = 0, last = url.value, before = last;
   const free = (input, key) => !input.value.trim() || input.value === own[key];
@@ -399,9 +399,10 @@ function autofill(form, item, shared) {
       const got = await ask({ url: address }), page = fromShare({ title: got.title });
       const src = got.image && await shrink(new Blob([Uint8Array.from(atob(got.image), c => c.charCodeAt(0))])).catch(() => '');
       if (late()) return;
-      const done = [setTitle(page.title), setCover(src)].filter(Boolean).join(' dan ');
-      if (free(chapter, 'chapter')) chapter.value = own.chapter = String(page.chapter ?? start.chapter ?? '');
-      return done ? `${done[0].toUpperCase()}${done.slice(1)} terisi. Periksa dulu.` : page.title || src ? 'Isian yang sudah ada tidak diubah.' : 'Judul dan sampulnya tidak ditemukan. Isi sendiri saja.';
+      const done = [setTitle(page.title), setCover(src)];
+      if (free(chapter, 'chapter')) { chapter.value = own.chapter = String(page.chapter ?? start.chapter ?? ''); done.push(page.chapter != null && `chapter ${page.chapter}`); }
+      const filled = new Intl.ListFormat('id').format(done.filter(Boolean));
+      return filled ? `${filled[0].toUpperCase()}${filled.slice(1)} terisi. Periksa dulu.` : page.title || src ? 'Isian yang sudah ada tidak diubah.' : 'Judul dan sampulnya tidak ditemukan. Isi sendiri saja.';
     });
   };
   // Tempelan langsung dicari. Alamat yang diketik huruf demi huruf menunggu sampai kolomnya ditinggalkan.
@@ -786,7 +787,8 @@ function toCalendar(task) {
   });
 }
 const MENU = {
-  password: () => [],
+  // Di HP tombolnya hanya ada di menu ini, di PC tetap terlihat di barisnya.
+  password: i => [['copy', 'Salin password', now => copy(now.secret, 'Password', true)], i.user && ['copy', 'Salin user', now => copy(now.user, 'Username')], safeUrl(i.url ?? '') && ['next', 'Buka situs', now => window.open(safeUrl(now.url), '_blank', 'noopener')]].filter(Boolean).map(a => [...a, { className: 'phone' }]),
   note: i => [[i.pinned ? 'unpin' : 'pin', i.pinned ? 'Lepas sematan' : 'Sematkan', now => { put(now, { pinned: !i.pinned }); toast(i.pinned ? 'Sematan dilepas.' : 'Catatan disematkan di atas.'); }]],
   task: i => i.done ? [] : [['today', 'Pindah ke hari ini', 0], ['calendar', 'Pindah ke besok', 1], ['calendar', 'Pindah ke 7 hari lagi', 7]].filter(([, , n]) => today(n) !== i.due).map(([name, text, n]) => [name, text, now => reschedule([now], today(n))]).concat(i.due ? [['calendar', 'Tambah ke kalender', toCalendar]] : []),
   comic: i => STATUS.filter(s => s !== i.status).map(s => ['comic', `Tandai ${s}`, now => { put(now, { status: s }); toast(`${i.title}: ${s}.`, 'Urungkan', () => put(now)); }]),
@@ -1140,9 +1142,9 @@ const pages = {
     if (!all.length) return [head('Komik', 'comic'), say('Raknya masih kosong', 'Tambah satu komik, lalu ketuk +1 tiap selesai satu chapter. Sampulnya dibuatkan dari judulnya.', start('comic', 'Isi rak pertama'))];
     const reading = all.filter(c => c.status === 'Dibaca').length, ended = all.filter(c => c.status === 'Tamat').length;
     const [input, out] = finder('comic', shown, `Belum ada komik berstatus ${filter.comic}.`);
-    return [head('Komik', 'comic', 'comic', `${reading} dibaca${ended ? `, ${ended} tamat` : ''}`), input, chips('comic', STATUS),
-      h('label', { className: 'sort' }, 'Urutkan', h('select', { 'data-k': 'sort', onchange: e => { if (e.target.value) localStorage.setItem(SORT, '1'); else localStorage.removeItem(SORT); readOrder = null; part = 0; render(); } },
-        h('option', { value: '' }, 'Abjad'), h('option', { value: '1', selected: !!read }, 'Terakhir dibaca'))), out];
+    return [head('Komik', 'comic', 'comic', `${reading} dibaca${ended ? `, ${ended} tamat` : ''}`), input, h('div', { className: 'headline' }, chips('comic', STATUS),
+      all.length > 1 && h('label', { className: 'sort' }, 'Urutkan', h('select', { 'data-k': 'sort', onchange: e => { if (e.target.value) localStorage.setItem(SORT, '1'); else localStorage.removeItem(SORT); readOrder = null; part = 0; render(); } },
+        h('option', { value: '' }, 'Abjad'), h('option', { value: '1', selected: !!read }, 'Terakhir dibaca')))), out];
   } },
   password: { name: 'Password', icon: 'password', draw() {
     const all = of('password').sort(byName);

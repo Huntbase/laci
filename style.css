@@ -256,10 +256,10 @@ mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-sha
 [data-m="6"] { --motif: linear-gradient(var(--tone-2) 0 0) 12% 100% / 22% 58% no-repeat, linear-gradient(var(--tone-2) 0 0) 48% 100% / 26% 86% no-repeat, linear-gradient(var(--tone-2) 0 0) 88% 100% / 24% 42% no-repeat; } /* kota */
 [data-m="7"] { --motif: radial-gradient(circle at 42% 62%, var(--tone-2) 0 20px, transparent 21px 28px, var(--tone-2) 29px 32px, transparent 33px); } /* planet */
 /* Judul di atas gambar sendiri selalu punya alas, apa pun gambarnya. */
-[data-c=photo] .title { position: absolute; inset: auto 0 0; padding: 6px 8px 8px 14px; -webkit-line-clamp: 2; background: #101a4d; }
+[data-c=photo] .title { position: absolute; inset: auto 0 0; padding: 6px 8px 0 14px; border-bottom: 8px solid #101a4d; -webkit-line-clamp: 3; background: #101a4d; } /* garis, bukan padding: baris yang dipotong masih terlihat di dalam padding */
 [data-c=photo] .state { top: 6px; bottom: auto; }
 .strip .shelf { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(7rem, 1fr); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -5px; padding: 5px; }
-.preview { width: 48px; height: 72px; border-radius: 3px 6px 6px 3px; background: var(--soft); overflow: hidden; }
+.preview { display: grid; place-items: center; color: var(--hint); width: 48px; height: 72px; border-radius: 3px 6px 6px 3px; background: var(--soft); overflow: hidden; }
 .preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .field .name { font-size: .875rem; font-weight: 600; }
@@ -269,7 +269,7 @@ mark { background: var(--notice); color: var(--ink); border-radius: 3px; box-sha
 .mark { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: 4px; border-radius: 10px; background-color: var(--book); color: var(--on-book); font: 700 1.25rem/1 var(--judul); }
 
 .more { display: grid; place-items: center; width: 44px; padding: 0; margin-right: -10px; }
-.sort { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--muted); font-size: .875rem; }
+.sort { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--muted); font-size: .875rem; }
 .sort select { width: auto; font-size: 1rem; color: var(--ink); }
 .headline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .done .title { text-decoration: line-through; color: var(--muted); }
@@ -484,7 +484,7 @@ dialog:has(.menu) { width: min(340px, calc(100vw - 32px)); }
 .days button[aria-pressed=true] { background: var(--cobalt); color: var(--sheet); font-weight: 650; }
 .days .busy::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; }
 .hint { color: var(--muted); font-size: .875rem; margin-top: -8px; }
-.join + .hint, #f-url + .hint { min-height: 1.5em; margin: 0 0 -10px; } /* tempatnya tetap, jadi formulir tidak bergeser saat pesannya muncul */
+.join + .hint, #f-url + .hint { min-height: 1.5em; margin: 0; } /* tempatnya tetap, jadi formulir tidak bergeser saat pesannya muncul */
 .error { color: var(--late); font-weight: 600; }
 .error:empty { display: none; }
 .field > .error { font-size: .875rem; }
@@ -510,6 +510,7 @@ input:autofill { box-shadow: inset 0 0 0 99px var(--field); -webkit-text-fill-co
 #remind .quiet { display: grid; place-items: center; width: 44px; padding: 0; background: none; color: var(--ink); }
 
 @media (min-width: 721px) {
+  .menu .phone, .menu .phone + hr { display: none; }
   .shelf { grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); }
   .strip .shelf { grid-auto-columns: minmax(8rem, 1fr); }
   .gate .say::before { display: none; }
@@ -553,9 +554,7 @@ input:autofill { box-shadow: inset 0 0 0 99px var(--field); -webkit-text-fill-co
   dialog { --pad: 16px; }
   .calendar { padding: 8px 4px; }
   .days { padding: 4px; gap: 2px; }
-  .list:has(.mark) { gap: 16px; }
-  .row:has(.mark) .open { flex-basis: calc(100% - 108px); }
-  .row:has(.mark) > :not(.mark, .open, .more) { order: 1; } /* pilihan di samping judul, tombol lain di baris bawahnya */
+  .row:has(.mark) > :not(.mark, .open, .more) { display: none; } /* di HP semuanya ada di menu titik tiga */
   .row .more { margin-right: 0; }
   .headline:has(.slide) { flex-wrap: wrap; }
   .stay::before { right: -108px; } /* juga menutup daftar di samping kolom cari */

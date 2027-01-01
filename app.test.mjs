@@ -452,7 +452,7 @@ e2e('Password: 10 per halaman, yang perlu diganti disaring, dihapus lewat menu, 
     await T.click('Halaman 1'); out.first = titles().length;
     await T.click('Perlu diganti'); out.weak = titles();
     type('12'); out.both = titles(); type('');
-    await T.click('Pilihan untuk Akun 11'); out.menu = [...document.querySelectorAll('dialog button')].map(b => b.textContent);
+    await T.click('Pilihan untuk Akun 11'); out.menu = [...document.querySelectorAll('dialog button')].filter(b => b.checkVisibility()).map(b => b.textContent);
     await T.click('Hapus'); await T.sees('"Akun 11" dihapus.'); out.left = titles();
     await T.click('Urungkan'); await T.wait(() => titles().length === 2); out.back = titles();
     await T.add('Password', 'Tambah password', { title: 'Akun 10', secret: 'cukup-panjang-nomor-10' }); out.added = titles()[0];
@@ -461,6 +461,29 @@ e2e('Password: 10 per halaman, yang perlu diganti disaring, dihapus lewat menu, 
     return { ...out, open: document.querySelector('dialog').open, seen: !await T.wait(() => !document.body.innerText.includes('Akun 1')) };
   }, MASTER);
   assert.deepEqual(r, { landed: ['Akun 21', 'Akun 22'], first: 10, weak: ['Akun 11', 'Akun 12'], both: ['Akun 12'], menu: ['Hapus', 'Batal'], left: ['Akun 12'], back: ['Akun 11', 'Akun 12'], added: 'Akun 10', find: 12, open: false, seen: false });
+  assert.deepEqual(tab.errors, []);
+});
+
+e2e('Password di HP: salin dan buka situs disatukan di menu titik tiga, di PC tetap di barisnya', async t => {
+  const { tab, run } = await laci(t);
+  await run(async m => {
+    await T.create(m); window.open = (...a) => { T.opened = a; };
+    await T.add('Password', 'Tambah password', { title: 'Bank', user: 'saya', secret: 'rahasia-yang-panjang', url: 'contoh.com' });
+    await T.add('Password', 'Tambah password', { title: 'Forum', secret: 'rahasia-lain-panjang' });
+  }, MASTER);
+  const look = () => run(async () => {
+    const shown = at => [...document.querySelectorAll(at)].filter(e => e.checkVisibility()).map(e => e.textContent), menu = async title => { await T.click(`Pilihan untuk ${title}`); const names = shown('dialog button'); await T.click('Batal'); await T.closed(); return names; };
+    return { row: shown('.row button:not(.open, .more), .row a'), bank: await menu('Bank'), forum: await menu('Forum') };
+  });
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
+  assert.deepEqual(await look(), { row: ['Salin user', 'Salin password', 'Buka', 'Salin password'], bank: ['Hapus', 'Batal'], forum: ['Hapus', 'Batal'] });
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  assert.deepEqual(await look(), { row: [], bank: ['Salin password', 'Salin user', 'Buka situs', 'Hapus', 'Batal'], forum: ['Salin password', 'Hapus', 'Batal'] });
+  const r = await run(async () => {
+    for (const name of ['Salin user', 'Salin password', 'Buka situs']) { await T.click('Pilihan untuk Bank'); await T.click(name); await T.closed(); }
+    return [T.copied, T.opened];
+  });
+  assert.deepEqual(r, [['saya', 'rahasia-yang-panjang'], ['https://contoh.com/', '_blank', 'noopener']]);
   assert.deepEqual(tab.errors, []);
 });
 
@@ -726,7 +749,7 @@ e2e('komik terisi dari tautan atau foto, tanpa menimpa yang diketik sendiri', as
   await run(async m => { document.querySelector('dialog').close(); await T.closed(); await T.click('Pengaturan'); await T.click('Hubungkan'); await T.fill({ email: 'uji@contoh.com', account: 'sandi akun', master: m }); await T.click('Hubungkan'); await T.closed(); await T.click('Komik'); await T.click('Tambah komik'); }, MASTER);
   const image = await run(() => { const c = Object.assign(document.createElement('canvas'), { width: 60, height: 90 }); c.getContext('2d').fillRect(0, 0, 60, 90); return c.toDataURL().split(',')[1]; });
   site.describe = () => [200, { title: 'Akira Chapter 7', image }];
-  await paste('situs.com/akira'); await says('Judul dan sampul terisi');
+  await paste('situs.com/akira'); await says('Judul, sampul, dan chapter 7 terisi');
   assert.deepEqual([await form(), site.asked], [['Akira', '7', true], [{ url: 'https://situs.com/akira' }]]);
   site.describe = () => [200, { title: 'Monster', image: '' }]; // tautan lain mengganti isian otomatis
   await paste('situs.com/monster-lain'); await says('Judul terisi');
