@@ -369,7 +369,7 @@ function coverField(id, name, label, value) {
 }
 // Judul dan sampul komik diisi dari tautan yang ditempel atau dari foto. Yang diketik sendiri tidak pernah ditimpa.
 function autofill(form, item, shared) {
-  const { url, title, chapter, cover } = form.elements, hint = h('p', { className: 'hint', role: 'status' }, link ? 'Tempel tautan chapternya, sisanya terisi sendiri.' : 'Hubungkan sinkron supaya terisi sendiri.');
+  const { url, title, chapter, cover } = form.elements, hint = h('p', { className: 'hint', role: 'status' }, link ? 'Tempel tautan chapternya, sisanya terisi sendiri.' : 'Judul dan sampul bisa terisi sendiri kalau sinkron sudah terhubung di Pengaturan.');
   const start = item ? {} : { title: title.value, chapter: chapter.value }, own = { cover: '', ...start }; // isian otomatis boleh diganti, dan dikosongkan lagi jika tautan berikutnya tidak punya
   let turn = 0, last = url.value, before = last;
   const free = (input, key) => !input.value.trim() || input.value === own[key];
@@ -586,7 +586,7 @@ function edit(type, item, preset, draft = !!preset) {
   const { name, fields } = FORMS[type];
   const source = { ...(item ?? { type, status: 'Dibaca', label: filter.note }), ...preset };
   const draw = list => list.map(f => field(f, source[f[0]] ?? '')), rest = fields.filter(f => f[2].more);
-  const more = rest.length > 0 && h('details', { open: !!item || draft }, h('summary', null, `${rest.map(f => f[1].split(',')[0]).join(', ')}`), h('div', { className: 'more-fields' }, draw(rest)));
+  const more = rest.length > 0 && h('details', { open: !!item || draft }, h('summary', null, rest.map((f, n) => n ? f[1].split(',')[0].toLowerCase() : f[1].split(',')[0]).join(', ')), h('div', { className: 'more-fields' }, draw(rest)));
   more && more.addEventListener('invalid', () => { more.open = true; }, true); // kolom yang salah tidak boleh tersembunyi
   openDialog(item ? `Ubah ${name}` : `Tambah ${name}`, [...draw(fields.filter(f => !f[2].more)), more], 'Simpan', async values => {
     values.title = values.title.trim();
@@ -833,7 +833,7 @@ function checkLeaks() {
 // Dihitung di perangkat ini saja, saat bagian Password terbuka.
 const weakness = i => {
   const twin = of('password').find(o => o.id !== i.id && o.secret === i.secret), leaked = leaks.get(i.secret);
-  return leaked ? 'Pernah bocor, segera ganti' : twin ? `Sama dengan password ${twin.title}` : i.secret?.length < 12 ? 'Terlalu pendek, kurang dari 12 karakter' : '';
+  return leaked ? 'Pernah bocor, segera ganti' : twin ? `Sama dengan ${twin.title}` : i.secret?.length < 12 ? 'Terlalu pendek, kurang dari 12 karakter' : '';
 };
 const withWarning = (i, b) => {
   const text = weakness(i);
@@ -863,10 +863,10 @@ function looks() {
 }
 let shelfLooks = new Map();
 function comicCover(i) {
-  const image = safeCover(i.cover), [color, motif] = shelfLooks.get(i.id) ?? [0, 0], longest = Math.max(...i.title.split(/\s/).map(w => w.length));
+  const image = safeCover(i.cover), [color, motif] = shelfLooks.get(i.id) ?? [0, 0];
   return h('span', { className: 'cover', 'data-c': image ? 'photo' : color, 'data-m': image ? null : motif },
     image && h('img', { src: image, alt: '' }),
-    h('span', { className: `title${longest > 10 || i.title.length > 32 ? ' tiny' : longest > 7 || i.title.length > 18 ? ' small' : ''}` }, i.title),
+    h('span', { className: 'title' }, i.title),
     i.status !== 'Dibaca' && h('span', { className: 'state' }, i.status));
 }
 // Kapan tugasnya. Tanggal yang sudah jelas dari halamannya diganti jamnya; jika tanggalnya tertulis, jamnya di bawah judul supaya judulnya tidak terjepit.
@@ -874,7 +874,7 @@ const plainDay = i => !search.value.trim() && i.due === today(page === 'today' ?
 function when(i) {
   if (!i.due) return null;
   const late = !i.done && i.due < today() || passed(i);
-  const text = plainDay(i) ? i.time && niceTime(i.time) + (passed(i) ? ', lewat' : '') : i.due === today() ? 'Hari ini' : page === 'today' && late && i.due < today() ? `${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari lalu` : niceDate(i.due);
+  const text = plainDay(i) ? i.time && niceTime(i.time) + (passed(i) ? ', lewat' : '') : i.due === today() ? 'Hari ini' : late && i.due < today() ? `${(Date.parse(today()) - Date.parse(i.due)) / DAY} hari lalu` : niceDate(i.due);
   return text && h('span', { className: late ? 'when late' : 'when' }, text);
 }
 const moreButton = i => h('button', { type: 'button', className: 'quiet more', 'aria-label': `Pilihan untuk ${i.title}`, 'data-k': `m${i.id}`, onclick: () => itemMenu(i, `m${i.id}`) }, icon('more'));
@@ -894,11 +894,13 @@ const rows = {
   password: i => h('li', { className: 'row' },
     h('span', { className: 'mark', 'aria-hidden': 'true', 'data-c': hash(i.title) % 6 }, [...i.title][0].toUpperCase()),
     withWarning(i, opener('password', i, i.user)),
-    i.user && btn('Salin user', () => copy(i.user, 'Username'), { className: 'quiet' }),
+    visit(i),
+    i.user && btn('Salin user', () => copy(i.user, 'Username')),
     btn('Salin password', () => copy(i.secret, 'Password', true)),
-    visit(i), moreButton(i)),
+    moreButton(i)),
   note: i => {
     const b = opener('note', i, i.body);
+    if (i.body && hasBox(i.body)) b.querySelector('.sub').replaceChildren(...i.body.split('\n').flatMap((l, n) => [n ? '\n' : '', ...(/^[☐☑]/.test(l) ? [h('span', { className: 'unseen' }, l[0]), h('i', { className: l[0] === '☑' ? 'box on' : 'box' }), l.slice(1)] : [l])]));
     b.classList.add('note');
     b.dataset.tint = tint(i.label);
     if (isList(i.body)) { // daftar tampil seperti struk belanja, lengkap dengan hitungannya
@@ -928,7 +930,7 @@ function some(title, type, items) {
   return [list(type, items.slice(0, first)), btn(`Tampilkan ${items.length - first} lainnya`, () => { whole.add(title); render(); focusKey(`o${items[first].id}`); }, { className: 'rest' })];
 }
 const group = (title, type, items, action) => items.length ? h('section', null, action ? h('div', { className: 'headline' }, h('h2', null, title), action) : h('h2', null, title), some(title, type, items)) : null;
-const lateGroup = late => group('Terlambat', 'task', late, btn('Pindah ke hari ini', () => reschedule(late, today())));
+const lateGroup = late => group('Terlambat', 'task', late, btn('Pindah ke hari ini', () => reschedule(late, today()), { className: 'quiet' }));
 const doneFold = done => done.length ? h('details', { open: doneOpen, ontoggle: e => { doneOpen = e.target.open; } }, h('summary', null, `Selesai (${done.length})`), some('Selesai', 'task', done)) : null;
 const empty = text => h('p', { className: 'empty' }, text);
 // Balon ucapan rubah di kepala halaman: menunjukkan langkah pertama di bagian yang masih kosong.
@@ -996,7 +998,7 @@ function finder(type, items, none, draw) {
       part = to;
       fill();
       focusKey(key);
-      if (out.getBoundingClientRect().top < 0) view.querySelector('.find').scrollIntoView({ behavior: glide() });
+      if (out.getBoundingClientRect().top < 0) scrollTo({ top: 0, behavior: glide() });
       move(out.firstElementChild, { opacity: 0, transform: `translateX(${side * 28}px)` }, 400);
     };
     out.replaceChildren(...hits.length ? [list(type, hits.slice(part * size, (part + 1) * size)), last ? pager(type, last, go) : ''] : [empty(items.length ? `Tidak ada ${FORMS[type].name} yang cocok${filter[type] ? ` di ${filter[type]}` : ''}. Coba kata lain.` : none)]);
@@ -1014,7 +1016,7 @@ function quickAdd(due) {
     if (!title) return input.focus();
     input.value = '';
     addTasks(title, due);
-  } }, input, h('button', null, 'Tambah'));
+  } }, input, h('button', { className: 'main' }, 'Tambah'));
 }
 
 const HALUS = 'cubic-bezier(.22, 1, .36, 1)'; // sama dengan --halus di style.css
@@ -1054,7 +1056,7 @@ function pickDay(n) {
   move(view.querySelector('.week [aria-pressed=true]'), { transform: `translateX(${before - x()}px)` }, 440, { pseudoElement: '::before' });
   move(view.querySelector('h1'), { opacity: 0 }, 440);
   // Hanya daftar hari itu: kolom isian dan "Lanjut baca" tidak berubah, jadi tetap diam.
-  move(view.querySelector('.join + *'), { opacity: 0, transform: `translateX(${side * 28}px)` }, 440);
+  move(view.querySelector('.join ~ :not(#remind)'), { opacity: 0, transform: `translateX(${side * 28}px)` }, 440);
 }
 
 // Bintang mengikuti jam, bukan umur elemennya: halaman yang digambar ulang tidak mengulang geraknya dari awal.
@@ -1064,7 +1066,7 @@ function sky() {
   return el;
 }
 
-// Pengingat backup: di antara tugas dan komik di Hari ini, tidak menutupi apa pun. Setelah ditutup, baru muncul lagi 14 hari kemudian.
+// Pengingat backup: di bawah kolom tugas baru di Hari ini, supaya selalu terlihat utuh dan tidak menutupi apa pun. Setelah ditutup, baru muncul lagi 14 hari kemudian.
 // Di Safari iPhone, cara memasangnya didahulukan karena di sana datanya bisa terhapus lebih cepat.
 const inSafari = navigator.standalone === false;
 const remindText = h('span'), remindGo = btn('', () => inSafari ? showInstall() : backup());
@@ -1073,12 +1075,11 @@ const remind = h('div', { id: 'remind', role: 'status', hidden: true }, remindTe
 document.body.append(remind);
 function showRemind() {
   const old = at => Date.now() - at > 14 * DAY;
-  remindText.textContent = inSafari ? 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka.' : data.lastBackup ? 'Backup sudah lebih dari 14 hari.' : 'Data belum dibackup.';
+  remindText.textContent = inSafari ? 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka.' : data.lastBackup ? 'Backup sudah lebih dari 14 hari.' : 'Belum dibackup.';
   remindGo.textContent = inSafari ? 'Cegah' : 'Simpan backup';
   remind.hidden = !(page === 'today' && !search.value.trim() && (inSafari || data.items.length && old(data.lastBackup)) && old(Number(localStorage.getItem(LATER))));
   if (remind.hidden) return document.body.append(remind);
-  const next = view.querySelector('.strip');
-  if (next) next.before(remind); else view.append(remind);
+  view.querySelector('.join').after(remind);
 }
 
 // ---------- halaman ----------
@@ -1143,7 +1144,7 @@ const pages = {
     const reading = all.filter(c => c.status === 'Dibaca').length, ended = all.filter(c => c.status === 'Tamat').length;
     const [input, out] = finder('comic', shown, `Belum ada komik berstatus ${filter.comic}.`);
     return [head('Komik', 'comic', 'comic', `${reading} dibaca${ended ? `, ${ended} tamat` : ''}`), input, h('div', { className: 'headline' }, chips('comic', STATUS),
-      all.length > 1 && h('label', { className: 'sort' }, 'Urutkan', h('select', { 'data-k': 'sort', onchange: e => { if (e.target.value) localStorage.setItem(SORT, '1'); else localStorage.removeItem(SORT); readOrder = null; part = 0; render(); } },
+      all.length > 1 && h('span', { className: 'total' }, `${shown.length} komik`), all.length > 1 && h('label', { className: 'sort' }, 'Urutkan', h('select', { 'data-k': 'sort', onchange: e => { if (e.target.value) localStorage.setItem(SORT, '1'); else localStorage.removeItem(SORT); readOrder = null; part = 0; render(); } },
         h('option', { value: '' }, 'Abjad'), h('option', { value: '1', selected: !!read }, 'Terakhir dibaca')))), out];
   } },
   password: { name: 'Password', icon: 'password', draw() {
@@ -1154,7 +1155,7 @@ const pages = {
     const [input, out] = finder('password', filter.password ? weak : all, 'Tidak ada password yang perlu diganti.');
     input.classList.add('stay');
     return [head('Password', 'password', 'password', `${all.length} akun${weak.length ? `, ${weak.length} perlu diganti` : ''}`), input,
-      h('div', { className: 'headline' }, weak.length || filter.password ? chips('password', ['Perlu diganti']) : '', btn('Cek kebocoran', checkLeaks, { 'data-k': 'leak' })), out];
+      h('div', { className: 'headline' }, weak.length || filter.password ? chips('password', ['Perlu diganti']) : '', btn('Cek kebocoran', checkLeaks, { className: 'quiet', 'data-k': 'leak' })), out];
   } },
   note: { name: 'Catatan', icon: 'note', draw() {
     const all = of('note').sort((a, b) => !!b.pinned - !!a.pinned || recent(a, b)), used = data.labels.filter(l => all.some(n => n.label === l));
@@ -1167,35 +1168,37 @@ const pages = {
   } },
   settings: { name: 'Pengaturan', draw: () => [
     head('Pengaturan', null, null, data.lastBackup ? `Backup terakhir ${niceDate(iso(new Date(data.lastBackup)))}` : 'Belum pernah dibackup'),
-    h('div', { className: 'panels' },
-      panel('backup', 'Backup', data.lastBackup ? `Terakhir ${new Date(data.lastBackup).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Belum pernah disimpan',
+    h('section', null, h('h2', null, 'Data'),
+      panel('backup', 'Backup', data.lastBackup ? `Terakhir ${new Date(data.lastBackup).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Belum pernah',
         h('p', null, 'File backup berisi semua bagian dan terenkripsi dengan master password. Pakai juga untuk memindahkan data antara HP dan PC.'),
         btn('Simpan backup', backup, { className: 'main' }), btn('Gabungkan backup', importBackup)),
-      server.available && panel('sync', 'Sinkron', link ? syncNote ? h('b', { className: 'error', role: 'status' }, syncNote) : link.at ? `Terakhir ${new Date(link.at).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Terhubung' : 'Belum terhubung',
-        h('p', null, link ? `Terhubung sebagai ${link.email}.` : 'HP dan PC memakai data yang sama. Semua isinya dienkripsi di perangkat ini dulu, jadi server tidak bisa membacanya.'),
-        h('p', null, 'Hanya pengisian komik otomatis yang tidak dienkripsi: tautannya dibuka server, dan fotonya dibaca Google.'),
-        link && photoNote && h('p', { className: 'error' }, photoNote),
-        btn(link ? 'Hubungkan lagi' : 'Hubungkan', connect, { className: link ? '' : 'main' }), link && btn('Putuskan', disconnect)),
       'showSaveFilePicker' in window && panel('auto', 'Backup otomatis', autoFile ? autoIssue ? h('b', { className: 'error' }, 'Perlu diizinkan lagi') : `Aktif, ke ${autoFile.name}` : 'Mati',
         h('p', null, autoFile ? `Laci memperbarui ${autoFile.name} setiap ada perubahan selama bagian Password terbuka.` : 'Pilih satu file baru, lalu Laci memperbaruinya sendiri selama bagian Password terbuka. Saat terkunci, Laci tidak bisa mengenkripsi filenya.'),
         autoFile && autoIssue && h('p', { className: 'error' }, 'Backup otomatis terakhir gagal. Izinkan lagi, atau pilih file lain.'),
         autoFile && autoIssue && btn('Izinkan lagi', () => needLock() || askAuto()),
         btn(autoFile ? 'Pilih file lain' : 'Pilih file', pickAuto), autoFile && btn('Hentikan', stopAuto)),
+      server.available && panel('sync', 'Sinkron', link ? syncNote ? h('b', { className: 'error', role: 'status' }, syncNote) : link.at ? `Terakhir ${new Date(link.at).toLocaleString('id', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Terhubung' : 'Belum terhubung',
+        h('p', null, link ? `Terhubung sebagai ${link.email}.` : 'HP dan PC memakai data yang sama. Semua isinya dienkripsi di perangkat ini dulu, jadi server tidak bisa membacanya.'),
+        h('p', null, 'Hanya pengisian komik otomatis yang tidak dienkripsi: tautannya dibuka server, dan fotonya dibaca Google.'),
+        link && photoNote && h('p', { className: 'error' }, photoNote),
+        btn(link ? 'Hubungkan lagi' : 'Hubungkan', connect, { className: link ? '' : 'main' }), link && btn('Putuskan', disconnect)),
       trashPanel(),
       inSafari && panel('install', 'Pasang di iPhone', 'Supaya data tidak terhapus',
-        h('p', null, 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka. Laci yang dipasang di layar utama tidak terkena aturan itu.'), btn('Lihat caranya', showInstall)),
-      panel('import', 'Impor password', 'Dari Chrome atau Edge',
-        h('p', null, 'Ekspor dulu dari pengelola password browsernya menjadi file .csv.'), btn('Impor dari browser', importPasswords)),
-      panel('master', 'Master password', !localStorage.getItem(STORE) ? 'Belum dibuat' : lock ? 'Terbuka' : 'Terkunci',
+        h('p', null, 'Safari bisa menghapus data Laci setelah 7 hari tidak dibuka. Laci yang dipasang di layar utama tidak terkena aturan itu.'), btn('Lihat caranya', showInstall))),
+    h('section', null, h('h2', null, 'Keamanan'),
+      panel('master', 'Master password', !localStorage.getItem(STORE) ? 'Belum dibuat' : lock ? 'Aktif, sedang terbuka' : 'Terkunci',
         h('p', null, 'Hanya bagian Password yang dikunci dan dienkripsi. Bagian itu terkunci sendiri setelah 5 menit tanpa aktivitas. Master password yang lupa tidak bisa dipulihkan.'),
         lock ? btn('Ganti master password', changePassword) : btn('Buka bagian Password', () => go('password'))),
-      panel('look', 'Tampilan', `${petName()} ${localStorage.getItem(STILL) ? 'diam' : 'bergerak'}, warna ${THEMES.find(([v]) => v === (localStorage.getItem(THEME) ?? ''))[1].toLowerCase()}`,
-        h('h3', null, 'Hewan'),
+      panel('import', 'Impor password', 'Dari Chrome atau Edge',
+        h('p', null, 'Ekspor dulu dari pengelola password browsernya menjadi file .csv.'), btn('Impor dari browser', importPasswords))),
+    h('section', null, h('h2', null, 'Tampilan'),
+      panel('look', 'Hewan dan warna', `${petName()} ${localStorage.getItem(STILL) ? 'diam' : 'bergerak'}, warna ${THEMES.find(([v]) => v === (localStorage.getItem(THEME) ?? ''))[1].toLowerCase()}`,
+        h('h4', null, 'Hewan'),
         h('div', { className: 'chips', role: 'group', 'aria-label': 'Hewan' }, PETS.map(([value, text]) => btn(text, () => setLook(PET, value), { 'aria-pressed': String(text === petName()), 'data-k': `g${value}` }))),
         h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !localStorage.getItem(STILL), 'data-k': 'still',
           onchange: e => { if (e.target.checked) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); setStill(); render(); } }), 'Gambar dan latar bergerak'),
         h('p', null, `Gerakan ${petName().toLowerCase()} berbeda di setiap bagian. ${petName()} ${petName() === 'Panda' ? 'berguling' : 'melompat'} saat semua tugas hari ini selesai.`),
-        h('div', { className: 'choice' }, h('h3', null, 'Warna'), h('div', { className: 'icons', role: 'group', 'aria-label': 'Warna' }, THEMES.map(([value, text, sign]) => btn(icon(sign), () => setLook(THEME, value), { 'aria-label': text, title: text, 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` })))))),
+        h('div', { className: 'choice' }, h('h4', null, 'Warna'), h('div', { className: 'icons', role: 'group', 'aria-label': 'Warna' }, THEMES.map(([value, text, sign]) => btn(icon(sign), () => setLook(THEME, value), { 'aria-label': text, title: text, 'aria-pressed': String(value === (localStorage.getItem(THEME) ?? '')), 'data-k': `t${value}` })))))),
   ] },
 };
 const THEMES = [['', 'Ikut perangkat', 'device'], ['terang', 'Terang', 'today'], ['gelap', 'Gelap', 'moon']];
@@ -1209,7 +1212,7 @@ function setLook(key, value) {
 // Satu baris per hal: judul dan keadaannya terlihat, penjelasannya dibuka jika perlu. Hanya satu yang terbuka.
 let panelOpen = '';
 const panel = (key, title, state, ...body) => h('details', { className: 'setting', name: 'atur', open: panelOpen === key, ontoggle: e => { if (e.target.open) panelOpen = key; else if (panelOpen === key) panelOpen = ''; } },
-  h('summary', { 'data-k': `s${key}` }, h('h2', null, title), h('span', null, state)), h('div', { className: 'inside' }, body));
+  h('summary', { 'data-k': `s${key}` }, h('h3', null, title), h('span', null, state)), h('div', { className: 'inside' }, body));
 let doneOpen = false;
 function trashPanel() {
   const all = trash(), shut = !lock && localStorage.getItem(STORE);
@@ -1273,14 +1276,6 @@ function go(name) {
   if (name !== page) history.pushState({ page: name }, '');
   show(name);
 }
-// Di HP tombol + menyingkir saat menggulir ke bawah, lalu muncul lagi saat ke atas atau di ujung daftar.
-let lastY = 0;
-addEventListener('scroll', () => {
-  const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 8;
-  if (!end && Math.abs(scrollY - lastY) < 8) return;
-  document.documentElement.toggleAttribute('data-down', !end && scrollY > lastY && scrollY > 0);
-  lastY = scrollY;
-}, { passive: true });
 // Tombol Kembali di HP: tutup formulir dulu, lalu ke bagian sebelumnya, bukan keluar dari Laci.
 addEventListener('popstate', e => {
   const asking = document.querySelector('.ask[open]');

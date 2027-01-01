@@ -264,7 +264,7 @@ e2e('catatan dibuka untuk dibaca, baru diubah lewat tombol Ubah', async t => {
   assert.deepEqual(tab.errors, []);
 });
 
-e2e('HP: satu kolom cari di setiap bagian, tidak menutupi Pengaturan, dan tombol + menyingkir saat menggulir', async t => {
+e2e('HP: satu kolom cari di setiap bagian, tidak menutupi Pengaturan, dan tombol + tetap di barisnya saat menggulir', async t => {
   const { tab, run } = await laci(t);
   await run(() => { localStorage['laci-open'] = JSON.stringify({ items: Array.from({ length: 60 }, (_, n) => ({ id: 'i' + n, type: ['task', 'note', 'comic'][n % 3], title: 'Butir ' + n, due: '', status: 'Dibaca', updated: n + 1 })), deleted: {}, labels: [], lastBackup: Date.now() }); });
   await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 640, deviceScaleFactor: 1, mobile: true });
@@ -289,12 +289,16 @@ e2e('HP: satu kolom cari di setiap bagian, tidak menutupi Pengaturan, dan tombol
     });
     assert.deepEqual(r, { below: true, lines: 1, clear: true }, `tanggal di lebar ${width}`);
   }
-  const shown = y => run(async y => { const moved = new Promise(r => addEventListener('scroll', r, { once: true })), from = scrollY; scrollTo(0, y); if (scrollY !== from) await moved; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); const add = document.querySelector('[data-k=add]'); await Promise.all(add.getAnimations().map(a => a.finished)); return getComputedStyle(add).opacity; }, y);
-  await run(() => T.click('Tugas'));
-  assert.deepEqual([await shown(0), await shown(200), await shown(120), await shown(300), await shown(99999)], ['1', '0', '1', '0', '1']);
-  await shown(200); await shown(400); await run(() => T.click('Komik'));
-  assert.equal(await shown(0), '1');
-  assert.deepEqual(tab.errors, []);
+  // Setelah digulir, cari, tambah, dan Pengaturan tetap sebaris di atas, tidak bertumpuk, dan bisa ditekan.
+  for (const page of ['Tugas', 'Catatan', 'Komik']) for (const width of [320, 390]) {
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 640, deviceScaleFactor: 1, mobile: true });
+    const r = await run(async page => {
+      await T.click(page); scrollTo(0, 300); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const all = ['[data-k=find]', '[data-k=add]', '#settings'].map(s => document.querySelector(s)), at = all.map(e => e.getBoundingClientRect());
+      return { scrolled: scrollY > 100, middle: at.map(b => Math.round(b.top + b.height / 2)), apart: at[0].right <= at[1].left && at[1].right <= at[2].left, free: all.every((e, n) => e.contains(document.elementFromPoint(at[n].x + at[n].width / 2, at[n].y + at[n].height / 2))) };
+    }, page);
+    assert.deepEqual(r, { scrolled: true, middle: [38, 38, 38], apart: true, free: true }, `${page} di lebar ${width}`);
+  }
 });
 
 const seed = (run, items, labels = []) => run((items, labels) => {
@@ -438,7 +442,7 @@ e2e('Password: dilihat saat mengetik, dicari di tempat, yang kembar dan pendek d
     const find = document.querySelector('[data-k=find]'); find.value = 'kampus'; find.dispatchEvent(new Event('input', { bubbles: true }));
     return { types, marks, found: [...document.querySelectorAll('#view .title')].map(e => e.textContent), open: localStorage['laci-open']?.includes('Surel') ?? false };
   }, MASTER);
-  assert.deepEqual(r, { types: ['password', 'text', 'password'], marks: [['Bank', 'Terlalu pendek, kurang dari 12 karakter'], ['Kampus', ''], ['Surel', 'Sama dengan password Toko'], ['Toko', 'Sama dengan password Surel']], found: ['Kampus'], open: false });
+  assert.deepEqual(r, { types: ['password', 'text', 'password'], marks: [['Bank', 'Terlalu pendek, kurang dari 12 karakter'], ['Kampus', ''], ['Surel', 'Sama dengan Toko'], ['Toko', 'Sama dengan Surel']], found: ['Kampus'], open: false });
   assert.deepEqual(tab.errors, []);
 });
 
@@ -476,7 +480,7 @@ e2e('Password di HP: salin dan buka situs disatukan di menu titik tiga, di PC te
     return { row: shown('.row button:not(.open, .more), .row a'), bank: await menu('Bank'), forum: await menu('Forum') };
   });
   await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
-  assert.deepEqual(await look(), { row: ['Salin user', 'Salin password', 'Buka', 'Salin password'], bank: ['Hapus', 'Batal'], forum: ['Hapus', 'Batal'] });
+  assert.deepEqual(await look(), { row: ['Buka', 'Salin user', 'Salin password', 'Salin password'], bank: ['Hapus', 'Batal'], forum: ['Hapus', 'Batal'] });
   await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.deepEqual(await look(), { row: [], bank: ['Salin password', 'Salin user', 'Buka situs', 'Hapus', 'Batal'], forum: ['Salin password', 'Hapus', 'Batal'] });
   const r = await run(async () => {
@@ -1381,7 +1385,17 @@ e2e('HP: dipakai dengan sentuhan, tombol Kembali, dan huruf besar', async t => {
   assert.deepEqual(tab.errors, []);
 });
 
-e2e('HP: tombol + terjangkau jempol dan tidak menutupi baris terakhir atau pesan', async t => {
+e2e('Password di PC: tombol salin lurus walau sebagian akun tanpa situs', async t => {
+  const { run } = await laci(t);
+  const lefts = await run(async m => {
+    await T.create(m);
+    for (const [title, url] of [['Satu', ''], ['Dua', 'contoh.com']]) await T.add('Password', 'Tambah password', { title, user: 'budi', secret: 'x', url });
+    return ['Salin user', 'Salin password'].map(text => new Set([...document.querySelectorAll('.row button')].filter(b => b.textContent === text).map(b => Math.round(b.getBoundingClientRect().left))).size);
+  }, MASTER);
+  assert.deepEqual(lefts, [1, 1]);
+});
+
+e2e('HP: tombol + cukup besar dan tidak menutupi baris terakhir atau pesan', async t => {
   const { tab, run } = await laci(t);
   await run(() => {
     const items = Array.from({ length: 60 }, (_, n) => ({ id: 'i' + n, type: ['task', 'note', 'comic'][n % 3], title: 'Butir ' + n, due: '', status: 'Dibaca', chapter: 1, url: 'https://contoh.com/', updated: n + 1 }));
@@ -1394,19 +1408,19 @@ e2e('HP: tombol + terjangkau jempol dan tidak menutupi baris terakhir atau pesan
     const r = await run(async (page, title) => {
       await T.click(page);
       const box = e => e.getBoundingClientRect(), hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      const add = document.querySelector('[data-k=add]'), a = box(add), nav = box(document.querySelector('nav'));
+      const add = document.querySelector('[data-k=add]'), a = box(add);
       const free = add.contains(document.elementFromPoint(a.x + a.width / 2, a.y + a.height / 2));
       scrollTo(0, document.body.scrollHeight);
       const last = [...document.querySelectorAll('#view li')].at(-1), covered = !!last && hits(box(add), box(last));
       await T.click(title); const opened = document.querySelector('dialog h2').textContent; await T.click('Batal');
-      return { free, size: Math.min(a.width, a.height) >= 56, reach: a.top > innerHeight / 2 && a.right > innerWidth - 40 && a.bottom < nav.top, covered, opened };
+      return { free, size: Math.min(a.width, a.height) >= 44, covered, opened };
     }, page, title);
-    assert.deepEqual(r, { free: true, size: true, reach: true, covered: false, opened: title });
+    assert.deepEqual(r, { free: true, size: true, covered: false, opened: title });
   }
   assert.equal(await run(async () => {
     await T.click('Komik'); await T.click('Tambah satu chapter Butir 2'); await T.sees('Urungkan'); document.querySelector('#toast').getAnimations().forEach(a => a.finish()); // diukur di posisi diamnya
     const [a, b] = ['#toast', '[data-k=add]'].map(s => document.querySelector(s).getBoundingClientRect());
-    return a.bottom <= b.top;
+    return a.bottom <= b.top || a.top >= b.bottom;
   }), true, 'pesan menutupi tombol +');
 });
 
@@ -1640,7 +1654,7 @@ e2e('pengingat backup: hanya di Hari ini, bisa ditutup, dan kembali setelah 14 h
   assert.equal(await shown(), false); // belum ada data
   await run(() => { localStorage['laci-open'] = JSON.stringify({ items: [{ id: 'a', type: 'note', title: 'A', label: '', body: '', updated: 1 }], deleted: {}, labels: [], lastBackup: 0 }); });
   await tab.open();
-  assert.equal(await shown(), 'Data belum dibackup.');
+  assert.equal(await shown(), 'Belum dibackup.');
   await run(() => T.click('Tugas'));
   assert.equal(await shown(), false);
   await run(() => T.click('Hari ini'));
